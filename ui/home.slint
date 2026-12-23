@@ -1,0 +1,380 @@
+// The home screen. All sizes are given for a 1920x1080 screen and scaled by `u`.
+
+export struct Row {
+    name: string,
+    note: string,
+    selected: bool,
+}
+
+export struct Hour {
+    label: string,
+    value: string,
+}
+
+export struct Colours {
+    air0: color,
+    air1: color,
+    air2: color,
+    air3: color,
+    air4: color,
+    hill0: color,
+    hill1: color,
+    hill2: color,
+}
+
+struct Tile {
+    title: string,
+    icon: string,
+}
+
+component Hill inherits Path {
+    width: 100%;
+    height: 100%;
+    viewbox-width: 1920;
+    viewbox-height: 1080;
+}
+
+export component Home inherits Window {
+    in property <string> time;
+    in property <string> date;
+    in property <string> temperature;
+    in property <string> weather;
+    // The first entry is the present.
+    in property <[Hour]> hours;
+    in property <Colours> colours;
+    in property <int> card;
+    // Visible rows of the open card; `hint` is shown if there are none.
+    in property <[Row]> rows;
+    in property <string> hint;
+    in property <string> message;
+
+    callback move-card(int);
+    callback move-row(int);
+    callback activate();
+    callback leave();
+    callback menu();
+    callback volume();
+
+    // The gear in the corner, and the panel with the settings.
+    in property <bool> gear;
+    in property <bool> panel;
+    in property <string> panel-title;
+    in property <[Row]> panel-rows;
+    in property <string> panel-key;
+    in property <string> panel-text;
+    in property <string> article-title;
+    in property <string> article-text;
+
+    title: "cloudkey-media";
+    // From the Debian package fonts-open-sans; another font is used if it is missing.
+    default-font-family: "Open Sans";
+    preferred-width: 1920px;
+    preferred-height: 1080px;
+
+    property <length> u: self.width / 1920;
+    property <color> light: #fdf3e7;
+    property <color> dark: #1b2a52;
+    property <length> narrow: 243 * u;
+    property <length> wide: 660 * u;
+    property <[Tile]> tiles: [
+        { title: "Live-TV", icon: "M13 18 H47 Q53 18 53 24 V44 Q53 50 47 50 H13 Q7 50 7 44 V24 Q7 18 13 18 Z M20 6 L30 18 L40 6" },
+        { title: "YouTube", icon: "M13 11 H47 Q56 11 56 20 V40 Q56 49 47 49 H13 Q4 49 4 40 V20 Q4 11 13 11 Z M25 22 V38 L39 30 Z" },
+        { title: "Radio", icon: "M11 22 H49 Q55 22 55 28 V48 Q55 54 49 54 H11 Q5 54 5 48 V28 Q5 22 11 22 Z M12 38 A8 8 0 1 0 28 38 A8 8 0 1 0 12 38 M36 33 H47 M36 43 H47 M12 22 L44 6" },
+        { title: "Nachrichten", icon: "M11 8 H49 Q54 8 54 13 V47 Q54 52 49 52 H11 Q6 52 6 47 V13 Q6 8 11 8 Z M15 19 H45 M15 30 H28 M15 41 H28 M36 30 H45 V41 H36 Z" },
+        { title: "Wetter", icon: "M20 50 H44 A10 10 0 0 0 44 30 A14 14 0 0 0 18 33 A9 9 0 0 0 20 50 Z M22 3 V7 M4 21 H8 M9 8 L12 11 M35 8 L32 11 M13 24 A9 9 0 0 1 30 18" },
+    ];
+
+    background: @linear-gradient(180deg, colours.air0 0%, colours.air1 26%, colours.air2 45%, colours.air3 58%, colours.air4 68%);
+
+    Hill {
+        commands: "M0 610 C260 520 420 560 640 600 S1080 500 1320 560 S1700 610 1920 530 V1080 H0 Z";
+        fill: colours.hill0;
+    }
+
+    Hill {
+        commands: "M0 690 C300 620 520 680 800 660 S1300 620 1500 660 S1800 690 1920 640 V1080 H0 Z";
+        fill: colours.hill1;
+    }
+
+    Hill {
+        commands: "M0 790 C340 730 700 790 1000 760 S1600 740 1920 780 V1080 H0 Z";
+        fill: colours.hill2;
+    }
+
+    Text {
+        x: 92 * u;
+        y: 34 * u;
+        text: time;
+        font-size: 160 * u;
+        font-weight: 300;
+        color: light;
+    }
+
+    Text {
+        x: 102 * u;
+        y: 232 * u;
+        text: date;
+        font-size: 34 * u;
+        color: light;
+    }
+
+    Text {
+        x: parent.width - self.width - 220 * u;
+        y: 50 * u;
+        text: temperature;
+        font-size: 88 * u;
+        font-weight: 300;
+        color: light;
+    }
+
+    Text {
+        x: parent.width - self.width - 220 * u;
+        y: 168 * u;
+        text: weather;
+        font-size: 34 * u;
+        color: light;
+    }
+
+    Rectangle {
+        x: parent.width - self.width - 84 * u;
+        y: 64 * u;
+        width: 88 * u;
+        height: 88 * u;
+        border-radius: 22 * u;
+        background: gear ? light : transparent;
+        Path {
+            x: 16 * u;
+            y: 16 * u;
+            width: 56 * u;
+            height: 56 * u;
+            viewbox-width: 60;
+            viewbox-height: 60;
+            commands: "M25.6 5 H34.4 L35.8 12.2 L40.3 14.1 L46.4 10 L52.6 16.2 L48.5 22.3 L50.4 26.8 L57.6 28.2 V37 L50.4 38.4 L48.5 42.9 L52.6 49 L46.4 55.2 L40.3 51.1 L35.8 53 L34.4 60.2 H25.6 L24.2 53 L19.7 51.1 L13.6 55.2 L7.4 49 L11.5 42.9 L9.6 38.4 L2.4 37 V28.2 L9.6 26.8 L11.5 22.3 L7.4 16.2 L13.6 10 L19.7 14.1 L24.2 12.2 Z M20.5 32.6 A9.5 9.5 0 1 0 39.5 32.6 A9.5 9.5 0 1 0 20.5 32.6";
+            stroke: gear ? dark : light;
+            stroke-width: 4 * u;
+        }
+    }
+
+    // Temperatures of the next hours on an arc: x = 96 + 1728 t, y = 470 - 440 t (1 - t).
+    if hours.length > 1: Rectangle {
+        for i in 110: Rectangle {
+            property <float> t: i / 109;
+            x: (96 + 1728 * t - 1.5) * u;
+            y: (470 - 440 * t * (1 - t) - 1.5) * u;
+            width: 3 * u;
+            height: 3 * u;
+            border-radius: 1.5 * u;
+            background: light;
+        }
+        for hour[i] in hours: Rectangle {
+            property <float> t: 0.06 + 0.176 * i;
+            x: (96 + 1728 * t) * u - self.width / 2;
+            y: (470 - 440 * t * (1 - t)) * u - 20 * u;
+            width: 200 * u;
+            height: 140 * u;
+            Rectangle {
+                width: i == 0 ? 40 * u : 16 * u;
+                height: self.width;
+                y: 20 * u - self.height / 2;
+                border-radius: self.width / 2;
+                background: i == 0 ? #ffd37a : light;
+            }
+            Text {
+                y: 42 * u;
+                text: hour.value;
+                font-size: 36 * u;
+                font-weight: 600;
+                color: light;
+            }
+            Text {
+                y: 86 * u;
+                text: hour.label;
+                font-size: 30 * u;
+                color: light;
+            }
+        }
+    }
+
+    for tile[i] in tiles: Rectangle {
+        property <bool> open: i == card;
+        x: 96 * u + i * (narrow + 24 * u) + (i > card ? wide - narrow : 0px);
+        y: 976 * u - self.height;
+        width: open ? wide : narrow;
+        height: open ? 330 * u : 236 * u;
+        border-radius: 22 * u;
+        background: open ? light : #24315ccc;
+        animate x, width, height { duration: 160ms; easing: ease-out; }
+
+        if !open: Path {
+            x: 26 * u;
+            y: 30 * u;
+            width: 60 * u;
+            height: 60 * u;
+            viewbox-width: 60;
+            viewbox-height: 60;
+            commands: tile.icon;
+            stroke: light;
+            stroke-width: 4 * u;
+        }
+
+        Text {
+            x: open ? 40 * u : 24 * u;
+            y: open ? 28 * u : parent.height - self.height - 26 * u;
+            text: tile.title;
+            font-size: open ? 48 * u : 33 * u;
+            font-weight: 600;
+            color: open ? dark : light;
+        }
+
+        // Clipping instead would lose texts that are outside while the card is opening.
+        if open: Rectangle {
+            visible: parent.width > wide - 2 * u;
+            x: 22 * u;
+            y: 112 * u;
+            width: wide - 44 * u;
+            height: 190 * u;
+            for row[r] in rows: Rectangle {
+                y: r * 62 * u;
+                width: 100%;
+                height: 60 * u;
+                border-radius: 12 * u;
+                background: row.selected ? dark : transparent;
+                Text {
+                    x: 18 * u;
+                    width: row.note == "" ? parent.width - 36 * u : 320 * u;
+                    text: row.name;
+                    overflow: elide;
+                    font-size: 32 * u;
+                    font-weight: 600;
+                    color: row.selected ? light : dark;
+                }
+                Text {
+                    x: 350 * u;
+                    width: parent.width - 368 * u;
+                    overflow: elide;
+                    text: row.note;
+                    font-size: 32 * u;
+                    color: row.selected ? light : dark;
+                }
+            }
+            if rows.length == 0: Text {
+                x: 18 * u;
+                y: 10 * u;
+                width: parent.width - 36 * u;
+                text: hint;
+                wrap: word-wrap;
+                font-size: 32 * u;
+                color: dark;
+            }
+        }
+    }
+
+    Text {
+        x: 96 * u;
+        y: 1002 * u;
+        text: message != "" ? message : "Pfeile: auswählen      OK: starten";
+        font-size: 27 * u;
+        color: message != "" ? #ffd37a : light;
+    }
+
+    if panel: Rectangle {
+        background: #070b1fd0;
+        Rectangle {
+            width: 1040 * u;
+            height: (article-title == "" ? 560 : 680) * u;
+            border-radius: 28 * u;
+            background: light;
+            Text {
+                x: 64 * u;
+                y: 48 * u;
+                text: panel-title;
+                font-size: 48 * u;
+                font-weight: 600;
+                color: dark;
+            }
+            for row[r] in panel-rows: Rectangle {
+                x: 40 * u;
+                y: (150 + r * 84) * u;
+                width: parent.width - 80 * u;
+                height: 76 * u;
+                border-radius: 14 * u;
+                background: row.selected ? dark : transparent;
+                Text {
+                    x: 24 * u;
+                    text: row.name;
+                    font-size: 36 * u;
+                    font-weight: 600;
+                    color: row.selected ? light : dark;
+                }
+                Text {
+                    x: parent.width - self.width - 24 * u;
+                    text: row.note;
+                    font-size: 32 * u;
+                    color: row.selected ? light : dark;
+                }
+            }
+            VerticalLayout {
+                x: 64 * u;
+                y: 142 * u;
+                width: parent.width - 128 * u;
+                height: self.preferred-height;
+                spacing: 20 * u;
+                Text {
+                    text: article-title;
+                    wrap: word-wrap;
+                    font-size: 42 * u;
+                    font-weight: 600;
+                    color: dark;
+                }
+                Text {
+                    text: article-text;
+                    wrap: word-wrap;
+                    font-size: 32 * u;
+                    color: dark;
+                }
+            }
+            Text {
+                y: 170 * u;
+                text: panel-key;
+                font-size: 130 * u;
+                font-weight: 300;
+                color: dark;
+            }
+            Text {
+                x: 64 * u;
+                y: parent.height - self.height - 44 * u;
+                width: parent.width - 128 * u;
+                text: panel-text;
+                wrap: word-wrap;
+                font-size: 30 * u;
+                color: dark;
+            }
+        }
+    }
+
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow) {
+                move-card(-1);
+            } else if (event.text == Key.RightArrow) {
+                move-card(1);
+            } else if (event.text == Key.UpArrow) {
+                move-row(-1);
+            } else if (event.text == Key.DownArrow) {
+                move-row(1);
+            } else if (event.text == Key.Return) {
+                activate();
+            } else if (event.text == Key.Tab || event.text == Key.Menu) {
+                menu();
+            } else if (event.text == Key.F8 || event.text == Key.F9 || event.text == Key.F10) {
+                volume();
+            } else if (event.text == Key.Escape || event.text == "q") {
+                leave();
+            } else {
+                return reject;
+            }
+            accept
+        }
+    }
+}

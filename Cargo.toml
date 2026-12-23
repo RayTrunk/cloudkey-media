@@ -1,0 +1,32 @@
+[package]
+name = "cloudkey-media"
+version = "0.1.12"
+edition = "2024"
+license = "MIT"
+description = "TV interface for Linux TV boxes"
+
+[features]
+default = ["ui"]
+# The home screen. Binaries with this feature contain Slint and are covered by the GPLv3.
+ui = ["dep:slint", "dep:slint-build", "dep:chrono"]
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"], optional = true }
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+slint = { version = "1.19", default-features = false, features = ["backend-linuxkms"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+slint = { version = "1.19", default-features = false, features = ["backend-winit"], optional = true }
+
+[build-dependencies]
+slint-build = { version = "1.19", optional = true }
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[[example]]
+name = "snapshot"
+required-features = ["ui"]

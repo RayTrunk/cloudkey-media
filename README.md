@@ -1,0 +1,122 @@
+# cloudkey-media
+
+A TV interface for Linux TV boxes, written in Rust. It is meant for boxes such as the
+[BuzzTV Essential E2](https://github.com/RayTrunk/cloudkey-linux-buzztvEssentialE2) and runs directly on the
+console, without a desktop, a browser or Android.
+
+**Status:** early. The home screen, live TV and switching channels work on a BuzzTV Essential E2; radio and weather
+have only been tested on a PC so far.
+
+## Installation
+
+On Debian 13 (arm64), with the package built as described below:
+
+```sh
+sudo apt install ./cloudkey-media_0.1.12_arm64.deb
+```
+
+Then start it on the TV, with your user name after the `@`. This also works over SSH:
+
+```sh
+sudo systemctl start cloudkey-media@NAME
+sudo systemctl enable cloudkey-media@NAME    # at every start of the box
+sudo systemctl stop cloudkey-media@NAME
+```
+
+It runs on console 7, away from the login on console 1, and is controlled with a keyboard connected to the box.
+After logging in at the TV, `cloudkey-media` starts it there; the user then needs the groups `video` and `render`.
+Messages are in `~/.cache/cloudkey-media/home.log` and `mpv.log`.
+
+## Usage
+
+```sh
+cloudkey-media                 # home screen: arrow keys, Enter, Esc to leave
+cloudkey-media tv              # list the TV channels
+cloudkey-media tv arte         # play one
+cloudkey-media radio
+cloudkey-media radio swr3
+```
+
+While watching TV:
+
+| Key | Action |
+| --- | --- |
+| Up, Down (or Page Up, Page Down) | next or previous channel; a banner shows its name |
+| Enter (or Tab, Menu) | channel list, sorted by the groups of the playlist |
+| in the list: arrow keys, Enter, Esc | choose a group and a channel, watch it, close the list |
+| F9, F10, F8 | volume down, up, mute; also in the radio and YouTube |
+| Esc, Home, `q` | back to the home screen |
+
+The gear in the corner of the home screen opens the settings; so does Tab or the Menu key.
+
+An infrared remote control works as well: OK is Enter, Back is Esc, Menu opens the channel list. The remote of the
+X96 Max, which many boxes share, is known; others are taught in the settings, several can be used at once. The
+protocols NEC, RC-5, RC-6, JVC, Sony, Sanyo and Sharp are supported. The learned codes are in
+`~/.config/cloudkey-media-remote.conf`.
+
+The start of a channel name is enough. If a stream does not open, the next one of the same channel is tried.
+
+Requirements: `curl`, and mpv from the `cloudkey-media-arm64.tar.gz` package of the
+[X96H project](https://github.com/RayTrunk/cloudkey-linux-x96H) (hardware decoding) or any other mpv in `PATH`.
+
+## YouTube
+
+The card opens the TV version of YouTube in the browser Cog; the Home key leads back. It needs these packages:
+
+```sh
+sudo apt install --no-install-recommends cog gstreamer1.0-{alsa,gl,plugins-bad,plugins-good}
+```
+
+YouTube makes this version for TVs and may stop showing it in Cog at any time.
+Messages are in `~/.cache/cloudkey-media/youtube.log`.
+
+## Channels
+
+TV channels come from the list of [iptv-org](https://github.com/iptv-org/iptv), downloaded once a day. By default
+only German public broadcasters are shown, and streams served by the broadcasters themselves are preferred over
+third parties. Streams missing from that list are in [data/tv-de.m3u](data/tv-de.m3u), radio stations in
+[data/radio-de.m3u](data/radio-de.m3u). Some streams only work in Germany.
+
+This project hosts no streams. If you add other channels, check that you are allowed to watch them.
+
+## Settings
+
+Optional, in `~/.config/cloudkey-media.conf` or `/etc/cloudkey-media.conf`:
+
+```ini
+# device from: mpv --audio-device=help
+audio_device = alsa/default
+# place for the weather: name, latitude and longitude
+place = Berlin
+location = 52.52, 13.41
+# further channels by their id in the German iptv-org list, separated by commas
+channels = RedBullTV.at
+# files (M3U) whose channels are all shown after the others, separated by commas
+playlists = /home/NAME/other.m3u
+# normally chosen automatically
+hwdec = v4l2m2m-copy
+mpv = /opt/cloudkey-media/bin/mpv
+```
+
+The forecast comes from [Open-Meteo](https://open-meteo.com/) (CC BY 4.0, free for non-commercial use). Only the
+coordinates are sent there, and nothing is loaded without `location`.
+
+The news come from the feeds of [tagesschau.de](https://www.tagesschau.de/), including the video "tagesschau in 100
+Sekunden". They are meant for private use.
+
+## Building
+
+```sh
+cargo build --release
+cargo test
+cargo run --example snapshot -- DIRECTORY   # pictures of the home screen
+```
+
+The Debian package for arm64 is built on a Debian 13 PC with `tools/build-deb.sh WORK_DIR`.
+
+`--no-default-features` builds the command line only, without Slint.
+
+## License
+
+The source code is under the MIT license, see [LICENSE](LICENSE). The home screen uses [Slint](https://slint.dev/)
+under the GPLv3, so binaries that contain it are covered by the GPLv3.

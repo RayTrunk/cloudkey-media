@@ -1,0 +1,839 @@
+//! The home screen.
+//!
+//! Without a desktop only one program can use the display. The screen therefore runs
+//! until a TV channel is chosen and then ends; the caller starts mpv and shows the
+//! screen again afterwards. Radio plays in the background meanwhile.
+
+use std::cell::{Cell, RefCell};
+use std::process::Child;
+use std::rc::Rc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use chrono::{Datelike, Local, Timelike};
+use slint::{Color, ComponentHandle, ModelRc, Timer, TimerMode};
+
+use crate::catalog::{self, Channel};
+use crate::config::{self, Config};
+use crate::news::{self, Article};
+use crate::player::Player;
+use crate::remote::{self, Learner, Progress};
+use crate::sky::sky;
+use crate::volume;
+use crate::weather::{self, Weather, format_degrees};
+use crate::youtube;
+
+slint::include_modules!();
+
+/// Put before the address of a video that has been chosen.
+pub const VIDEO: &str = "video:";
+
+/// Cards from left to right, as in `ui/home.slint`.
+const TV: usize = 0;
+pub const YOUTUBE: usize = 1;
+const RADIO: usize = 2;
+pub const NEWS: usize = 3;
+const WEATHER: usize = 4;
+const CARDS: usize = 5;
+const VISIBLE_ROWS: usize = 3;
+
+const WEEKDAYS: [&str; 7] = [
+    "Montag",
+    "Dienstag",
+    "Mittwoch",
+    "Donnerstag",
+    "Freitag",
+    "Samstag",
+    "Sonntag",
+];
+const MONTHS: [&str; 12] = [
+    "Januar",
+    "Februar",
+    "März",
+    "April",
+    "Mai",
+    "Juni",
+    "Juli",
+    "August",
+    "September",
+    "Oktober",
+    "November",
+    "Dezember",
+];
+
+const SETTINGS: [&str; 3] = [
+    "Fernbedienung anlernen",
+    "Angelernte Tasten löschen",
+    "Oberfläche beenden",
+];
+
+/// What is open on top of the screen.
+#[derive(Default)]
+pub enum Panel {
+    #[default]
+    Closed,
+    /// The settings with the selected row.
+    Settings(usize),
+    Learning(Learner, Option<remote::Receiver>),
+    /// The selected article.
+    News,
+}
+
+/// Everything the screen shows apart from the time.
+#[derive(Default)]
+pub struct State {
+    pub tv: Vec<Channel>,
+    pub radio: Vec<Channel>,
+    pub weather: Option<Weather>,
+    pub news: Vec<Article>,
+    pub place: String,
+    /// Id of the TV channel watched last.
+    pub last_tv: String,
+    /// Id of the radio station that is playing.
+    pub playing: Option<String>,
+    pub message: String,
+    pub card: usize,
+    /// Selected row of each card.
+    pub rows: [usize; CARDS],
+    /// Whether the gear is selected instead of the card.
+    pub gear: bool,
+    pub panel: Panel,
+    /// Number of learned keys of remote controls.
+    pub learned: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Now {
+    /// `2026-12-23`
+    pub date: String,
+    /// `Mittwoch, 23. Dezember`
+    pub day: String,
+    pub hour: u32,
+    pub minute: u32,
+}
+
+impl Now {
+    fn local() -> Self {
+        let now = Local::now();
+        let weekday = WEEKDAYS[now.weekday().num_days_from_monday() as usize];
+        Now {
+            date: now.format("%Y-%m-%d").to_string(),
+            day: format!(
+                "{weekday}, {}. {}",
+                now.day(),
+                MONTHS[now.month0() as usize]
+            ),
+            hour: now.hour(),
+            minute: now.minute(),
+        }
+    }
+}
+
+impl State {
+    /// Shows new TV channels and keeps the selected one.
+    pub fn set_tv(&mut self, channels: Vec<Channel>) {
+        let selected = self.tv.get(self.rows[TV]).map_or(&self.last_tv, |c| &c.id);
+        self.rows[TV] = channels.iter().position(|c| c.id == *selected).unwrap_or(0);
+        self.tv = channels;
+    }
+
+    fn list(&self) -> &[Channel] {
+        match self.card {
+            TV => &self.tv,
+            RADIO => &self.radio,
+            _ => &[],
+        }
+    }
+
+    /// The gear comes after the last card.
+    pub fn move_card(&mut self, step: i32) {
+        if !matches!(self.panel, Panel::Closed) {
+            return;
+        }
+        if self.gear {
+            self.gear = step > 0;
+        } else if step > 0 && self.card == CARDS - 1 {
+            self.gear = true;
+        } else {
+            self.card = moved(self.card, step, CARDS);
+        }
+    }
+
+    /// The gear is also above the first row.
+    pub fn move_row(&mut self, step: i32) {
+        match &mut self.panel {
+            Panel::Settings(row) => {
+                *row = moved(*row, step, SETTINGS.len());
+                return;
+            }
+            Panel::Learning(..) => return,
+            // Leaves out the video, which has nothing to read.
+            Panel::News => {
+                let next = moved(self.rows[NEWS], step, self.news.len());
+                if self.news[next].video.is_none() {
+                    self.rows[NEWS] = next;
+                }
+                return;
+            }
+            Panel::Closed => {}
+        }
+        if self.gear {
+            self.gear = step < 0;
+            return;
+        }
+        if step < 0 && self.rows[self.card] == 0 {
+            self.gear = true;
+            return;
+        }
+        self.rows[self.card] = moved(self.rows[self.card], step, self.count());
+    }
+
+    /// Number of rows of the open card.
+    fn count(&self) -> usize {
+        match self.card {
+            NEWS => self.news.len(),
+            _ => self.list().len(),
+        }
+    }
+
+    /// Shows new articles and keeps the selected one.
+    pub fn set_news(&mut self, articles: Vec<Article>) {
+        let selected = self.news.get(self.rows[NEWS]);
+        let place = selected.and_then(|s| articles.iter().position(|a| a.title == s.title));
+        if place.is_none() && matches!(self.panel, Panel::News) {
+            self.panel = Panel::Closed;
+        }
+        self.rows[NEWS] = place.unwrap_or(0);
+        self.news = articles;
+    }
+
+    pub fn selected(&self) -> Option<&Channel> {
+        self.list().get(self.rows[self.card])
+    }
+
+    fn visible_rows(&self, now: &Now) -> Vec<Row> {
+        if self.card == WEATHER {
+            return self.weather_rows(now);
+        }
+        let (count, selected) = (self.count(), self.rows[self.card]);
+        let first = selected
+            .saturating_sub(1)
+            .min(count.saturating_sub(VISIBLE_ROWS));
+        let row = |index: usize| {
+            let (name, note) = match self.card {
+                NEWS => (&self.news[index].title, ""),
+                _ => (&self.list()[index].name, self.note(&self.list()[index])),
+            };
+            Row {
+                name: name.as_str().into(),
+                note: note.into(),
+                selected: index == selected && !self.gear,
+            }
+        };
+        (first..count.min(first + VISIBLE_ROWS)).map(row).collect()
+    }
+
+    fn note(&self, channel: &Channel) -> &'static str {
+        if self.card == TV && channel.id == self.last_tv {
+            "zuletzt gesehen"
+        } else if self.card == RADIO && self.playing.as_ref() == Some(&channel.id) {
+            "läuft"
+        } else {
+            ""
+        }
+    }
+
+    fn weather_rows(&self, now: &Now) -> Vec<Row> {
+        let Some(day) = self.weather.as_ref().and_then(|w| w.day(&now.date)) else {
+            return Vec::new();
+        };
+        let range = format!(
+            "{} bis {}",
+            format_degrees(day.low),
+            format_degrees(day.high)
+        );
+        [
+            ("Heute", range),
+            ("Sonnenaufgang", format!("{} Uhr", day.sunrise)),
+            ("Sonnenuntergang", format!("{} Uhr", day.sunset)),
+        ]
+        .map(|(name, note)| Row {
+            name: name.into(),
+            note: note.into(),
+            selected: false,
+        })
+        .into()
+    }
+
+    /// Closes what is on top; returns whether there was something.
+    fn close(&mut self) -> bool {
+        self.panel = match self.panel {
+            Panel::Closed => return std::mem::take(&mut self.gear),
+            Panel::Settings(_) | Panel::News => Panel::Closed,
+            Panel::Learning(..) => Panel::Settings(0),
+        };
+        true
+    }
+
+    fn start_learning(&mut self) {
+        match remote::Receiver::open() {
+            Ok(receiver) => {
+                self.panel = Panel::Learning(Learner::new(Instant::now()), Some(receiver));
+            }
+            Err(error) => {
+                eprintln!("cloudkey-media: infrared receiver: {error}");
+                self.end_learning("Der Infrarot-Empfänger ist nicht verfügbar.");
+            }
+        }
+    }
+
+    fn end_learning(&mut self, message: &str) {
+        // Closes the receiver, which puts all keys into effect.
+        self.panel = Panel::Closed;
+        self.gear = false;
+        self.learned = remote::learned().len();
+        self.message = message.into();
+    }
+
+    /// Takes new codes from the receiver; returns whether something has changed.
+    fn learn(&mut self) -> bool {
+        let Panel::Learning(learner, Some(receiver)) = &mut self.panel else {
+            return false;
+        };
+        let (now, before) = (
+            Instant::now(),
+            (learner.wanted().map(|w| w.0), learner.taken),
+        );
+        for code in receiver.codes() {
+            learner.received(code, now);
+        }
+        match learner.progress(now) {
+            Progress::Waiting => return before != (learner.wanted().map(|w| w.0), learner.taken),
+            Progress::Finished => {
+                let message = match remote::learn(&learner.codes) {
+                    Ok(()) => format!("{} Tasten angelernt.", learner.codes.len()),
+                    Err(error) => format!("Die Tasten lassen sich nicht speichern: {error}"),
+                };
+                self.end_learning(&message);
+            }
+            Progress::GaveUp => self.end_learning("Anlernen abgebrochen, es kam kein Signal an."),
+        }
+        true
+    }
+
+    fn hint(&self) -> &'static str {
+        match self.card {
+            TV | RADIO => "Keine Sender gefunden.",
+            YOUTUBE => "OK: starten. Mit der Home-Taste geht es zurück.",
+            NEWS => "Die Nachrichten sind gerade nicht abrufbar.",
+            WEATHER if self.place.is_empty() => {
+                "Trage place und location in cloudkey-media.conf ein."
+            }
+            WEATHER => "Das Wetter ist gerade nicht abrufbar.",
+            _ => "Kommt in einer späteren Version.",
+        }
+    }
+}
+
+fn moved(position: usize, step: i32, count: usize) -> usize {
+    position
+        .saturating_add_signed(step as isize)
+        .min(count.saturating_sub(1))
+}
+
+/// Puts state and time on the screen.
+pub fn render(home: &Home, state: &State, now: &Now) {
+    home.set_time(format!("{:02}:{:02}", now.hour, now.minute).into());
+    home.set_date(now.day.as_str().into());
+    home.set_card(state.card as i32);
+    home.set_rows(ModelRc::from(state.visible_rows(now).as_slice()));
+    home.set_hint(state.hint().into());
+    home.set_message(state.message.as_str().into());
+
+    home.set_gear(state.gear);
+    render_panel(home, state);
+
+    let (mut sunrise, mut sunset, mut wet) = (7 * 60, 19 * 60, false);
+    let mut hours = Vec::new();
+    if let Some(weather) = &state.weather {
+        let temperature = format_degrees(weather.temperature);
+        home.set_temperature(temperature.as_str().into());
+        home.set_weather(match weather.description() {
+            "" => state.place.as_str().into(),
+            text => slint::format!("{}, {text}", state.place),
+        });
+        hours.push(Hour {
+            label: "Jetzt".into(),
+            value: temperature.into(),
+        });
+        for (hour, degrees) in weather.next_hours(&now.date, now.hour) {
+            hours.push(Hour {
+                label: slint::format!("{hour} Uhr"),
+                value: format_degrees(degrees).into(),
+            });
+        }
+        wet = weather.is_wet();
+        if let Some(day) = weather.day(&now.date) {
+            sunrise = minutes(&day.sunrise).unwrap_or(sunrise);
+            sunset = minutes(&day.sunset).unwrap_or(sunset);
+        }
+    }
+    home.set_hours(ModelRc::from(hours.as_slice()));
+
+    let sky = sky(now.hour * 60 + now.minute, sunrise, sunset, wet);
+    let colour = |rgb: u32| Color::from_argb_encoded(0xff00_0000 | rgb);
+    home.set_colours(Colours {
+        air0: colour(sky.air[0]),
+        air1: colour(sky.air[1]),
+        air2: colour(sky.air[2]),
+        air3: colour(sky.air[3]),
+        air4: colour(sky.air[4]),
+        hill0: colour(sky.hills[0]),
+        hill1: colour(sky.hills[1]),
+        hill2: colour(sky.hills[2]),
+    });
+}
+
+fn render_panel(home: &Home, state: &State) {
+    let (mut title, mut rows, mut key, mut text) = ("", Vec::new(), "", String::new());
+    let mut article = Article::default();
+    match &state.panel {
+        Panel::Closed => {}
+        Panel::Settings(selected) => {
+            title = "Einstellungen";
+            text = "OK: auswählen      Zurück: schließen".into();
+            for (index, name) in SETTINGS.into_iter().enumerate() {
+                let note = match (index, state.learned) {
+                    (1, 0) => "keine".into(),
+                    (1, count) => slint::format!("{count}"),
+                    _ => "".into(),
+                };
+                rows.push(Row {
+                    name: name.into(),
+                    note,
+                    selected: index == *selected,
+                });
+            }
+        }
+        Panel::News => {
+            title = "Nachrichten";
+            article = state.news[state.rows[NEWS]].clone();
+            text = format!(
+                "{} Uhr, {}      Hoch/Runter: blättern",
+                article.time,
+                news::SOURCE
+            );
+        }
+        Panel::Learning(learner, _) => {
+            title = "Fernbedienung anlernen";
+            if let Some((number, wanted)) = learner.wanted() {
+                key = wanted.name;
+                text = match (learner.taken, wanted.needed) {
+                    (true, _) => "Diese Taste ist schon vergeben, bitte eine andere drücken.",
+                    (_, true) => "Drücke diese Taste einmal kurz.",
+                    (_, false) => "Drücke diese Taste, oder warte kurz, wenn sie fehlt.",
+                }
+                .into();
+                text += &format!("      {number} von {}", remote::KEYS.len());
+            }
+        }
+    }
+    home.set_panel(!matches!(state.panel, Panel::Closed));
+    home.set_panel_title(title.into());
+    home.set_panel_rows(ModelRc::from(rows.as_slice()));
+    home.set_panel_key(key.into());
+    home.set_article_title(article.title.into());
+    home.set_article_text(article.text.into());
+    home.set_panel_text(text.into());
+}
+
+fn minutes(time: &str) -> Option<u32> {
+    let (hour, minute) = time.split_once(':')?;
+    Some(hour.parse::<u32>().ok()? * 60 + minute.parse::<u32>().ok()?)
+}
+
+enum Loaded {
+    Tv(Vec<Channel>),
+    Weather(Weather),
+    News(Vec<Article>),
+}
+
+/// Radio in the background, stopped when dropped.
+struct Radio(Child);
+
+impl Drop for Radio {
+    fn drop(&mut self) {
+        // Fails only if mpv has ended by itself.
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Shows the screen with a card open until a TV channel, a video or YouTube is chosen.
+/// Returns the id of the channel, `VIDEO` with the address, or the id of YouTube, or `None` if the user leaves.
+pub fn run(
+    config: Config,
+    message: String,
+    card: usize,
+) -> Result<Option<String>, slint::PlatformError> {
+    let home = Home::new()?;
+    let mut state = State {
+        radio: catalog::radio(),
+        place: config.place.clone(),
+        last_tv: config::last_tv(),
+        message,
+        card: card.min(CARDS - 1),
+        learned: remote::learned().len(),
+        ..State::default()
+    };
+    state.set_tv(catalog::load_tv(&config, false));
+
+    let state = Rc::new(RefCell::new(state));
+    let radio: Rc<RefCell<Option<Radio>>> = Rc::default();
+    let player = Player::new(&config);
+    let chosen: Rc<RefCell<Option<String>>> = Rc::default();
+    render(&home, &state.borrow(), &Now::local());
+
+    // Runs a change of the state and shows the result.
+    let changing = |change: Box<dyn Fn(&mut State)>| {
+        let (home, state) = (home.as_weak(), state.clone());
+        move || {
+            let mut state = state.borrow_mut();
+            change(&mut state);
+            if let Some(home) = home.upgrade() {
+                render(&home, &state, &Now::local());
+            }
+        }
+    };
+    let (left, right) = (
+        changing(Box::new(|s| s.move_card(-1))),
+        changing(Box::new(|s| s.move_card(1))),
+    );
+    home.on_move_card(move |step| if step < 0 { left() } else { right() });
+    let (up, down) = (
+        changing(Box::new(|s| s.move_row(-1))),
+        changing(Box::new(|s| s.move_row(1))),
+    );
+    home.on_move_row(move |step| if step < 0 { up() } else { down() });
+
+    let activate = {
+        let (radio, chosen) = (radio.clone(), chosen.clone());
+        changing(Box::new(move |state| {
+            match state.panel {
+                Panel::Learning(..) | Panel::News => return,
+                Panel::Settings(0) => return state.start_learning(),
+                Panel::Settings(1) => {
+                    let error = remote::forget().and_then(|()| remote::apply()).err();
+                    let message = error.map_or("Angelernte Tasten gelöscht.".into(), |error| {
+                        format!("Das Löschen hat nicht geklappt: {error}")
+                    });
+                    return state.end_learning(&message);
+                }
+                Panel::Settings(_) => return quit(),
+                Panel::Closed if state.gear => {
+                    state.panel = Panel::Settings(0);
+                    return;
+                }
+                Panel::Closed => {}
+            }
+            if state.card == YOUTUBE {
+                *chosen.borrow_mut() = Some(youtube::ID.into());
+                return quit();
+            }
+            if state.card == NEWS {
+                let selected = state.news.get(state.rows[NEWS]);
+                match selected.map(|article| &article.video) {
+                    Some(Some(video)) => {
+                        *chosen.borrow_mut() = Some(format!("{VIDEO}{video}"));
+                        quit();
+                    }
+                    Some(None) => state.panel = Panel::News,
+                    None => {}
+                }
+                return;
+            }
+            let Some(channel) = state.selected().cloned() else {
+                return;
+            };
+            state.message.clear();
+            if state.card == TV {
+                *chosen.borrow_mut() = Some(channel.id);
+                quit();
+                return;
+            }
+            let was_playing = state.playing.take() == Some(channel.id.clone());
+            *radio.borrow_mut() = None;
+            if was_playing {
+                return;
+            }
+            match player.start_radio(&channel) {
+                Ok(child) => {
+                    *radio.borrow_mut() = Some(Radio(child));
+                    state.playing = Some(channel.id);
+                }
+                Err(error) => state.message = error,
+            }
+        }))
+    };
+    home.on_activate(activate);
+    // As a service the screen stays, since there is nothing behind it but the login.
+    let service = std::env::var_os("INVOCATION_ID").is_some();
+    home.on_leave(changing(Box::new(move |state| {
+        if !state.close() && !service {
+            quit();
+        }
+    })));
+    home.on_menu(changing(Box::new(|state| {
+        if !state.close() {
+            state.panel = Panel::Settings(0);
+        }
+    })));
+
+    // The volume is changed outside this process, a moment after the key press.
+    home.on_volume({
+        let change = Rc::new(changing(Box::new(|state| state.message = volume::text())));
+        move || {
+            let change = change.clone();
+            Timer::single_shot(Duration::from_millis(150), move || change());
+        }
+    });
+
+    let loaded = start_loading(config);
+    let shown = Cell::new(u32::MAX);
+    let timer = Timer::default();
+    timer.start(TimerMode::Repeated, Duration::from_millis(100), {
+        let home = home.as_weak();
+        move || {
+            let mut state = state.borrow_mut();
+            let now = Now::local();
+            let mut changed = shown.replace(now.minute) != now.minute;
+            changed |= state.learn();
+            for item in loaded.try_iter() {
+                changed = true;
+                match item {
+                    Loaded::Tv(channels) => state.set_tv(channels),
+                    Loaded::Weather(weather) => state.weather = Some(weather),
+                    Loaded::News(articles) => state.set_news(articles),
+                }
+            }
+            let ended = match radio.borrow_mut().as_mut() {
+                Some(Radio(child)) => child.try_wait().is_ok_and(|status| status.is_some()),
+                None => false,
+            };
+            if ended {
+                changed = true;
+                *radio.borrow_mut() = None;
+                state.playing = None;
+                state.message = "Der Radiosender ist gerade nicht erreichbar.".into();
+            }
+            if changed && let Some(home) = home.upgrade() {
+                render(&home, &state, &now);
+            }
+        }
+    });
+    home.run()?;
+    Ok(chosen.take())
+}
+
+fn quit() {
+    slint::quit_event_loop().expect("called from the event loop");
+}
+
+/// Loads channels, news and weather without holding up the screen.
+fn start_loading(config: Config) -> Receiver<Loaded> {
+    let (sender, receiver) = channel();
+    if let Some(location) = config.location {
+        let sender: Sender<Loaded> = sender.clone();
+        thread::spawn(move || {
+            loop {
+                match weather::load(location, &config::cache_dir().join("weather.csv")) {
+                    Ok(weather) => {
+                        if sender.send(Loaded::Weather(weather)).is_err() {
+                            return;
+                        }
+                    }
+                    Err(error) => eprintln!("cloudkey-media: {error}"),
+                }
+                thread::sleep(weather::MAX_AGE);
+            }
+        });
+    }
+    let news_sender = sender.clone();
+    thread::spawn(move || {
+        loop {
+            match news::load(&config::cache_dir()) {
+                Ok(articles) => {
+                    if news_sender.send(Loaded::News(articles)).is_err() {
+                        return;
+                    }
+                }
+                Err(error) => eprintln!("cloudkey-media: {error}"),
+            }
+            thread::sleep(news::MAX_AGE);
+        }
+    });
+    thread::spawn(move || {
+        // The receiver is gone if the screen has been left meanwhile.
+        let _ = sender.send(Loaded::Tv(catalog::load_tv(&config, true)));
+    });
+    receiver
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::m3u::Entry;
+
+    fn channels(ids: &[&str]) -> Vec<Channel> {
+        ids.iter()
+            .map(|id| Channel {
+                id: id.to_string(),
+                name: id.to_uppercase(),
+                group: String::new(),
+                streams: vec![Entry::default()],
+            })
+            .collect()
+    }
+
+    fn now() -> Now {
+        Now {
+            date: "2026-12-23".into(),
+            day: "Mittwoch, 23. Dezember".into(),
+            hour: 16,
+            minute: 5,
+        }
+    }
+
+    fn names(state: &State) -> Vec<String> {
+        let rows = state.visible_rows(&now()).into_iter();
+        rows.map(|r| format!("{}{}{}", if r.selected { ">" } else { "" }, r.name, r.note))
+            .collect()
+    }
+
+    #[test]
+    fn rows_scroll_with_the_selection() {
+        let mut state = State::default();
+        state.set_tv(channels(&["a", "b", "c", "d", "e"]));
+        assert_eq!(names(&state), [">A", "B", "C"]);
+        state.move_row(1);
+        state.move_row(1);
+        assert_eq!(names(&state), ["B", ">C", "D"]);
+        for _ in 0..9 {
+            state.move_row(1);
+        }
+        assert_eq!(names(&state), ["C", "D", ">E"]);
+    }
+
+    #[test]
+    fn starts_at_the_channel_watched_last_and_keeps_the_selection() {
+        let mut state = State {
+            last_tv: "b".into(),
+            ..State::default()
+        };
+        state.set_tv(channels(&["a", "b"]));
+        assert_eq!(names(&state), ["A", ">Bzuletzt gesehen"]);
+        state.set_tv(channels(&["x", "a", "b"]));
+        assert_eq!(state.selected().unwrap().id, "b");
+        state.set_tv(channels(&["x"]));
+        assert_eq!(state.selected().unwrap().id, "x");
+    }
+
+    #[test]
+    fn cards_stop_at_the_ends_and_remember_their_rows() {
+        let mut state = State {
+            radio: channels(&["r1", "r2"]),
+            playing: Some("r2".into()),
+            ..State::default()
+        };
+        state.set_tv(channels(&["a", "b"]));
+        state.move_card(-1);
+        assert_eq!(state.card, TV);
+        state.move_row(1);
+        assert_eq!(state.rows[TV], 1);
+        state.move_card(1);
+        state.move_card(1);
+        assert_eq!(names(&state), [">R1", "R2läuft"]);
+        state.move_card(-1);
+        state.move_row(1);
+        assert!(state.selected().is_none());
+        state.move_card(-1);
+        assert_eq!(state.selected().unwrap().id, "b");
+        for _ in 0..9 {
+            state.move_card(1);
+        }
+        assert_eq!((state.card, state.gear), (WEATHER, true));
+    }
+
+    #[test]
+    fn the_gear_is_reached_from_two_sides_and_opens_the_settings() {
+        let mut state = State::default();
+        state.set_tv(channels(&["a", "b"]));
+        state.move_row(-1);
+        assert!(state.gear);
+        assert_eq!(names(&state), ["A", "B"]);
+        state.move_row(1);
+        assert_eq!(
+            (state.gear, names(&state)),
+            (false, vec![">A".into(), "B".into()])
+        );
+        state.card = WEATHER;
+        state.move_card(1);
+        assert!(state.gear);
+        state.move_card(-1);
+        assert_eq!((state.card, state.gear), (WEATHER, false));
+
+        state.panel = Panel::Settings(0);
+        state.move_card(-1);
+        state.move_row(1);
+        assert_eq!(state.card, WEATHER);
+        assert!(matches!(state.panel, Panel::Settings(1)));
+        state.panel = Panel::Learning(Learner::new(Instant::now()), None);
+        assert!(state.close());
+        assert!(state.close());
+        assert!(!state.close());
+    }
+
+    #[test]
+    fn news_can_be_read_and_keep_their_place() {
+        let articles = |titles: &[&str]| -> Vec<Article> {
+            let article = |title: &&str| Article {
+                title: title.to_string(),
+                video: title.starts_with('v').then(|| "https://a.example/".into()),
+                ..Article::default()
+            };
+            titles.iter().map(article).collect()
+        };
+        let mut state = State {
+            card: NEWS,
+            ..State::default()
+        };
+        state.move_row(1);
+        assert_eq!(names(&state), [""; 0]);
+        state.set_news(articles(&["v", "a", "b"]));
+        state.move_row(1);
+        state.panel = Panel::News;
+        state.move_row(-1);
+        assert_eq!(names(&state), ["v", ">a", "b"]);
+        state.move_row(1);
+        assert_eq!(names(&state), ["v", "a", ">b"]);
+        state.set_news(articles(&["v", "new", "a", "b"]));
+        assert_eq!(names(&state), ["new", "a", ">b"]);
+        assert!(matches!(state.panel, Panel::News));
+        state.set_news(articles(&["v", "a"]));
+        assert!(matches!(state.panel, Panel::Closed));
+        assert_eq!(names(&state), [">v", "a"]);
+    }
+
+    #[test]
+    fn weather_card_shows_the_day() {
+        let weather = weather::parse(include_str!("../data/weather-sample.csv"));
+        let state = State {
+            weather,
+            card: WEATHER,
+            ..State::default()
+        };
+        assert_eq!(names(&state)[0], "Heute−1° bis 4°");
+        assert_eq!(names(&state)[1], "Sonnenaufgang08:15 Uhr");
+    }
+}

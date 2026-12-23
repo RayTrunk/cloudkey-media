@@ -1,0 +1,27 @@
+# The home screen on a console of its own, for the user after the @:
+#   systemctl start cloudkey-media@NAME
+[Unit]
+Description=TV interface for %i
+Wants=seatd.service network-online.target
+After=seatd.service network-online.target systemd-user-sessions.service sound.target
+
+[Service]
+User=%i
+SupplementaryGroups=video render audio input
+# The common protocols of remote controls; without a receiver there is nothing to do.
+ExecStartPre=-+/bin/sh -c 'for rc in /sys/class/rc/rc*; do grep -qx DRV_NAME=cec $$rc/uevent || echo none +nec +rc-5 +rc-6 +jvc +sony +sanyo +sharp > $$rc/protocols; done'
+ExecStartPre=+/usr/bin/cloudkey-media console 7
+ExecStart=/usr/bin/cloudkey-media
+ExecStopPost=+/usr/bin/cloudkey-media console 1
+TimeoutStopSec=5
+TTYPath=/dev/tty7
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+# mpv reads keys only if its output is the console as well.
+StandardInput=tty
+StandardOutput=tty
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

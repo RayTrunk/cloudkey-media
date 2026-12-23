@@ -1,0 +1,27 @@
+#EXTM3U
+#EXTINF:-1 tvg-id="swr3",SWR3
+https://liveradio.swr.de/sw282p3/swr3/play.mp3
+#EXTINF:-1 tvg-id="swr1bw",SWR1 BW
+https://liveradio.swr.de/sw282p3/swr1bw/play.mp3
+#EXTINF:-1 tvg-id="dlf",Deutschlandfunk
+https://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3
+#EXTINF:-1 tvg-id="dlfkultur",Dlf Kultur
+https://st02.sslstream.dlf.de/dlf/02/128/mp3/stream.mp3
+#EXTINF:-1 tvg-id="dlfnova",Dlf Nova
+https://st03.sslstream.dlf.de/dlf/03/128/mp3/stream.mp3
+#EXTINF:-1 tvg-id="1live",1LIVE
+https://wdr-1live-live.icecastssl.wdr.de/wdr/1live/live/mp3/128/stream.mp3
+#EXTINF:-1 tvg-id="ndr2",NDR 2
+https://icecast.ndr.de/ndr/ndr2/hamburg/mp3/128/stream.mp3
+#EXTINF:-1 tvg-id="hr3",hr3
+https://dispatcher.rndfnk.com/hr/hr3/live/mp3/high
+#EXTINF:-1 tvg-id="br2",Bayern 2
+https://dispatcher.rndfnk.com/br/br2/live/mp3/mid
+#EXTINF:-1 tvg-id="br3",Bayern 3
+https://dispatcher.rndfnk.com/br/br3/live/mp3/mid
+#EXTINF:-1 tvg-id="radioeins",radioeins
+https://dispatcher.rndfnk.com/rbb/radioeins/live/mp3/mid
+#EXTINF:-1 tvg-id="fritz",Fritz
+https://dispatcher.rndfnk.com/rbb/fritz/live/mp3/mid
+#EXTINF:-1 tvg-id="bremenzwei",Bremen Zwei
+https://icecast.radiobremen.de/rb/bremenzwei/live/mp3/128/stream.mp3

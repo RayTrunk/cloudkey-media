@@ -1,0 +1,9 @@
+#EXTM3U
+#EXTINF:-1 tvg-id="ZDF.de@Direct",ZDF (720p)
+https://zdf-hls-15.akamaized.net/hls/live/2016498/de/high/master.m3u8
+#EXTINF:-1 tvg-id="ZDFneo.de@Direct",ZDFneo (720p)
+https://zdf-hls-16.akamaized.net/hls/live/2016499/de/high/master.m3u8
+#EXTINF:-1 tvg-id="ZDFinfo.de@Direct",ZDFinfo (720p)
+https://zdf-hls-17.akamaized.net/hls/live/2016500/de/high/master.m3u8
+#EXTINF:-1 tvg-id="3sat.de@Direct",3sat (720p)
+https://zdf-hls-18.akamaized.net/hls/live/2016501/dach/high/master.m3u8
