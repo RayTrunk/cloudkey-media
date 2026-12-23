@@ -12,8 +12,10 @@ pub struct Config {
     pub audio_device: Option<String>,
     /// Further channel ids from the iptv-org list, separated by commas.
     pub channels: Vec<String>,
-    /// Files with further channels, all of which are shown.
-    pub playlists: Vec<PathBuf>,
+    /// Files or addresses of lists with further channels, all of which are shown.
+    pub playlists: Vec<String>,
+    /// The same for the radio.
+    pub radio_playlists: Vec<String>,
     /// Name of the place shown with the weather.
     pub place: String,
     /// Latitude and longitude for the weather; without them no forecast is loaded.
@@ -37,7 +39,9 @@ pub fn parse(text: &str) -> Result<Config, String> {
             "hwdec" => config.hwdec = Some(value.into()),
             "audio_device" => config.audio_device = Some(value.into()),
             "channels" => config.channels = list(value).map(String::from).collect(),
-            "playlists" => config.playlists = list(value).map(PathBuf::from).collect(),
+            // May be given several times.
+            "playlists" => config.playlists.extend(list(value).map(String::from)),
+            "radio_playlists" => config.radio_playlists.extend(list(value).map(String::from)),
             "place" => config.place = value.into(),
             "location" => {
                 config.location = Some(location(value).ok_or(format!(
@@ -64,13 +68,60 @@ fn location(value: &str) -> Option<(f64, f64)> {
     (latitude.abs() <= 90.0 && longitude.abs() <= 180.0).then_some((latitude, longitude))
 }
 
+fn files() -> [PathBuf; 2] {
+    let user = home().unwrap_or_default();
+    [
+        user.join(".config/cloudkey-media.conf"),
+        "/etc/cloudkey-media.conf".into(),
+    ]
+}
+
+/// Changes settings in `~/.config/cloudkey-media.conf`, each to one line per value.
+pub fn save(changes: &[(&str, Vec<String>)]) -> Result<(), String> {
+    let [file, system] = files();
+    let old = std::fs::read_to_string(&file)
+        .or_else(|_| std::fs::read_to_string(system))
+        .unwrap_or_default();
+    let new = change(&old, changes);
+    parse(&new)?;
+    let partial = file.with_extension("part");
+    file.parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(&partial, new))
+        .and_then(|()| std::fs::rename(&partial, &file))
+        .map_err(|e| format!("{}: {e}", file.display()))
+}
+
+/// Leaves comments and other settings as they are.
+fn change(text: &str, changes: &[(&str, Vec<String>)]) -> String {
+    let changed = |line: &&str| {
+        let name = line.split('=').next().unwrap_or_default().trim();
+        changes.iter().any(|(known, _)| *known == name)
+    };
+    let mut lines: Vec<_> = text
+        .lines()
+        .filter(|line| !changed(line))
+        .map(String::from)
+        .collect();
+    for (name, values) in changes {
+        lines.extend(values.iter().map(|value| format!("{name} = {value}")));
+    }
+    lines.join("\n") + "\n"
+}
+
+/// For lists and channels added in the settings.
+pub fn sources_dir() -> PathBuf {
+    home().unwrap_or_default().join(".config/cloudkey-media")
+}
+
+/// Single channels the user has added; `kind` is `tv` or `radio`.
+pub fn own_file(kind: &str) -> PathBuf {
+    sources_dir().join(format!("own-{kind}.m3u"))
+}
+
 /// Reads `~/.config/cloudkey-media.conf`, or `/etc/cloudkey-media.conf` if there is none.
 pub fn load() -> Result<Config, String> {
-    let user = home().map(|home| home.join(".config/cloudkey-media.conf"));
-    for path in user
-        .into_iter()
-        .chain([PathBuf::from("/etc/cloudkey-media.conf")])
-    {
+    for path in files() {
         match std::fs::read_to_string(&path) {
             Ok(text) => return parse(&text).map_err(|e| format!("{}: {e}", path.display())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -119,9 +170,25 @@ mod tests {
         assert_eq!(config.hwdec.as_deref(), Some("no"));
         assert_eq!(config.audio_device.as_deref(), Some("alsa/default"));
         assert_eq!(config.channels, ["A.de", "B.de"]);
+        assert_eq!(config.playlists, ["/a b.m3u", "/c.m3u"]);
+    }
+
+    #[test]
+    fn changes_keep_everything_else() {
+        let old = "# box\nplace = Berlin\nhwdec = no\nplaylists = /a, /b\nplaylists = /c\n";
+        let new = change(
+            old,
+            &[
+                ("place", vec![]),
+                ("playlists", vec!["/a".into(), "https://x.example/".into()]),
+            ],
+        );
+        let expected = "# box\nhwdec = no\nplaylists = /a\nplaylists = https://x.example/\n";
+        assert_eq!(new, expected);
+        assert_eq!(parse(&new).unwrap().playlists, ["/a", "https://x.example/"]);
         assert_eq!(
-            config.playlists,
-            [PathBuf::from("/a b.m3u"), "/c.m3u".into()]
+            change("", &[("place", vec!["Köln".into()])]),
+            "place = Köln\n"
         );
     }
 

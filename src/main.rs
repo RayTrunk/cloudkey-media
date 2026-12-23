@@ -24,7 +24,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let config = config::load()?;
     let (kind, channels) = match args.first().map(String::as_str) {
         #[cfg(feature = "ui")]
-        None => return show_home(&config),
+        None => return show_home(config),
         #[cfg(feature = "ui")]
         Some("home") => {
             let message = args.get(1).cloned().unwrap_or_default();
@@ -42,7 +42,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 .map_err(|e| format!("cannot switch to console {number}: {e}"));
         }
         Some("tv") => (Kind::Tv, catalog::load_tv(&config, true)),
-        Some("radio") => (Kind::Radio, catalog::load_radio(true)),
+        Some("radio") => (Kind::Radio, catalog::load_radio(&config, true)),
         Some("-h" | "--help") => {
             println!("{USAGE}");
             return Ok(());
@@ -67,7 +67,7 @@ fn run(args: &[String]) -> Result<(), String> {
 /// Alternates between the home screen and mpv. The screen runs in a process of its own,
 /// so that the display is free for mpv when it ends.
 #[cfg(feature = "ui")]
-fn show_home(config: &config::Config) -> Result<(), String> {
+fn show_home(mut config: config::Config) -> Result<(), String> {
     use std::fs::File;
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
@@ -135,13 +135,23 @@ fn show_home(config: &config::Config) -> Result<(), String> {
         }
         if let Some(video) = id.strip_prefix(home::VIDEO) {
             card = home::NEWS;
-            let played = Player::new(config).play_video("tagesschau in 100 Sekunden", video);
+            let played = Player::new(&config).play_video("tagesschau in 100 Sekunden", video);
             message = played.err().unwrap_or_default();
             continue;
         }
         card = 0;
-        let channels = catalog::load_tv(config, false);
-        let watched = Player::new(config).watch(&channels, &id);
+        if id == home::CHANGED {
+            message = match config::load() {
+                Ok(new) => {
+                    config = new;
+                    "Die Einstellungen sind übernommen.".into()
+                }
+                Err(error) => error,
+            };
+            continue;
+        }
+        let channels = catalog::load_tv(&config, false);
+        let watched = Player::new(&config).watch(&channels, &id);
         message = watched.err().unwrap_or_default();
     }
 }

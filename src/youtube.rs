@@ -12,6 +12,11 @@ use crate::{config, console, remote};
 pub const ID: &str = "youtube:";
 
 const ADDRESS: &str = "https://www.youtube.com/tv";
+/// Contains the V4L2 plugin with a fix, see `patches/gstreamer`. With the one of Debian the
+/// browser now and then freezes when it stops a video.
+const PLUGINS: &str = "/usr/lib/cloudkey-media/gstreamer-1.0";
+/// Keeps the volume keys from the page, see `browser/keys.c`.
+const KEY_FILTER: &str = "/usr/lib/cloudkey-media/browser-keys.so";
 /// Without these decoders YouTube sends H.264. The hardware decoder of the Amlogic boxes shows
 /// errors in VP9, and the processor is too slow for VP9 and AV1.
 const H264_ONLY: &str = "v4l2vp9dec:NONE,v4l2vp8dec:NONE,vp9dec:NONE,vp8dec:NONE,\
@@ -33,9 +38,6 @@ pub fn run() -> Result<(), String> {
     }
     let output = File::create(&log).map_err(failed)?;
 
-    if let Err(error) = remote::apply_for_browser() {
-        eprintln!("cloudkey-media: cannot set the keys of the remote control: {error}");
-    }
     let _silent = console::Silent::start();
     let mut keys = remote::Keys::open();
     let mut browser = Command::new("cog")
@@ -47,6 +49,8 @@ pub fn run() -> Result<(), String> {
         .arg(ADDRESS)
         .env("XDG_RUNTIME_DIR", &runtime)
         .env("GST_PLUGIN_FEATURE_RANK", H264_ONLY)
+        .env("GST_PLUGIN_PATH", PLUGINS)
+        .env("LD_PRELOAD", KEY_FILTER)
         .env("GST_DEBUG", "2,v4l2videodec:4")
         .env("GST_DEBUG_NO_COLOR", "1")
         .stdout(output.try_clone().map_err(failed)?)

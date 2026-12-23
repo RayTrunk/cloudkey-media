@@ -84,13 +84,37 @@ pub fn load_tv(config: &Config, online: bool) -> Vec<Channel> {
         std::fs::read_to_string(&cache).unwrap_or_default()
     };
     let mut channels = tv(&list, &config.channels);
-    for path in &config.playlists {
-        match std::fs::read_to_string(path) {
-            Ok(text) => add_all(&mut channels, &text),
-            Err(error) => eprintln!("cloudkey-media: {}: {error}", path.display()),
+    add_sources(&mut channels, "tv", &config.playlists, online);
+    channels
+}
+
+/// Adds the lists and the single channels of the user.
+fn add_sources(channels: &mut Vec<Channel>, kind: &str, lists: &[String], online: bool) {
+    for list in lists {
+        match source(list, online) {
+            Ok(text) => add_all(channels, &text),
+            Err(error) => eprintln!("cloudkey-media: {error}"),
         }
     }
-    channels
+    // Missing if the user has not added any.
+    if let Ok(text) = std::fs::read_to_string(config::own_file(kind)) {
+        add_all(channels, &text);
+    }
+}
+
+/// Text of a list in a file, or at an address, of which a copy is used unless `online`.
+pub fn source(list: &str, online: bool) -> Result<String, String> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    if !m3u::is_stream_url(list) {
+        return std::fs::read_to_string(list).map_err(|error| format!("{list}: {error}"));
+    }
+    let mut hasher = DefaultHasher::new();
+    list.hash(&mut hasher);
+    let cache = config::cache_dir().join(format!("list-{:016x}.m3u", hasher.finish()));
+    match online {
+        true => fetch::playlist(list, &cache),
+        false => Ok(std::fs::read_to_string(&cache).unwrap_or_default()),
+    }
 }
 
 /// Adds every channel of a list; several entries with the same id are streams of one channel.
@@ -150,7 +174,7 @@ pub fn radio() -> Vec<Channel> {
 
 /// The built-in stations, followed by those of the list in the cache, or of an up-to-date
 /// list if `online`.
-pub fn load_radio(online: bool) -> Vec<Channel> {
+pub fn load_radio(config: &Config, online: bool) -> Vec<Channel> {
     let cache = config::cache_dir().join("radio.m3u");
     let list = if online {
         fetch::archive(RADIO_LIST_URL, "*/DEMOTED/*", &cache).unwrap_or_else(|error| {
@@ -164,6 +188,7 @@ pub fn load_radio(online: bool) -> Vec<Channel> {
     let own = stations.len();
     add_all(&mut stations, &list);
     group_by_family(&mut stations[own..]);
+    add_sources(&mut stations, "radio", &config.radio_playlists, online);
     stations
 }
 

@@ -11,7 +11,7 @@ console, without a desktop, a browser or Android.
 On Debian 13 (arm64), with the package built as described below:
 
 ```sh
-sudo apt install ./cloudkey-media_0.1.15_arm64.deb
+sudo apt install ./cloudkey-media_0.1.20_arm64.deb
 ```
 
 Then start it on the TV, with your user name after the `@`. This also works over SSH:
@@ -83,6 +83,12 @@ This project hosts no streams. If you add other channels, check that you are all
 
 ## Settings
 
+The place for the weather, further lists (M3U) and single channels for TV and radio are set up from a phone or PC:
+choose "Standort, TV und Radio einrichten" in the settings and open the address shown on the TV. The page is only
+served while that window is open. It is not encrypted, so use it in your own network only.
+
+The same and more can be written to a file:
+
 Optional, in `~/.config/cloudkey-media.conf` or `/etc/cloudkey-media.conf`:
 
 ```ini
@@ -93,8 +99,9 @@ place = Berlin
 location = 52.52, 13.41
 # further channels by their id in the German iptv-org list, separated by commas
 channels = RedBullTV.at
-# files (M3U) whose channels are all shown after the others, separated by commas
+# lists (M3U, files or addresses) whose channels are all shown after the others; may be repeated
 playlists = /home/NAME/other.m3u
+radio_playlists = https://example.org/radio.m3u
 # normally chosen automatically
 hwdec = v4l2m2m-copy
 mpv = /opt/cloudkey-media/bin/mpv
@@ -121,4 +128,6 @@ The Debian package for arm64 is built on a Debian 13 PC with `tools/build-deb.sh
 ## License
 
 The source code is under the MIT license, see [LICENSE](LICENSE). The home screen uses [Slint](https://slint.dev/)
-under the GPLv3, so binaries that contain it are covered by the GPLv3.
+under the GPLv3, so binaries that contain it are covered by the GPLv3. The Debian package also
+contains the V4L2 plugin of [GStreamer](https://gstreamer.freedesktop.org/) (LGPL 2.0 or later) with the changes in
+[patches/gstreamer](patches/gstreamer), which keep YouTube from freezing.

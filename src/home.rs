@@ -19,6 +19,7 @@ use crate::config::{self, Config};
 use crate::news::{self, Article};
 use crate::player::Player;
 use crate::remote::{self, Learner, Progress};
+use crate::setup::Server;
 use crate::sky::sky;
 use crate::volume;
 use crate::weather::{self, Weather, format_degrees};
@@ -28,6 +29,8 @@ slint::include_modules!();
 
 /// Put before the address of a video that has been chosen.
 pub const VIDEO: &str = "video:";
+/// Returned after the settings have been changed.
+pub const CHANGED: &str = "changed:";
 
 /// Cards from left to right, as in `ui/home.slint`.
 const TV: usize = 0;
@@ -64,7 +67,8 @@ const MONTHS: [&str; 12] = [
     "Dezember",
 ];
 
-const SETTINGS: [&str; 3] = [
+const SETTINGS: [&str; 4] = [
+    "Standort, TV und Radio einrichten",
     "Fernbedienung anlernen",
     "Angelernte Tasten löschen",
     "Oberfläche beenden",
@@ -78,6 +82,8 @@ pub enum Panel {
     /// The settings with the selected row.
     Settings(usize),
     Learning(Learner, Option<remote::Receiver>),
+    /// Shows the address of the page for setting up the box.
+    Setup(String, Option<Server>),
     /// The selected article.
     News,
     /// All channels of the card by groups, with the selected group and the row in it.
@@ -233,7 +239,7 @@ impl State {
                 *row = moved(*row, step, SETTINGS.len());
                 return;
             }
-            Panel::Learning(..) => return,
+            Panel::Learning(..) | Panel::Setup(..) => return,
             Panel::Overview(..) => return self.move_overview(0, step),
             // Leaves out the video, which has nothing to read.
             Panel::News => {
@@ -336,9 +342,28 @@ impl State {
         self.panel = match self.panel {
             Panel::Closed => return std::mem::take(&mut self.gear),
             Panel::Settings(_) | Panel::News | Panel::Overview(..) => Panel::Closed,
-            Panel::Learning(..) => Panel::Settings(0),
+            Panel::Setup(..) => Panel::Settings(0),
+            Panel::Learning(..) => Panel::Settings(1),
         };
         true
+    }
+
+    fn start_setup(&mut self) {
+        match Server::start() {
+            Ok(server) => self.panel = Panel::Setup(server.address.clone(), Some(server)),
+            Err(error) => {
+                eprintln!("cloudkey-media: setup page: {error}");
+                self.panel = Panel::Closed;
+                self.gear = false;
+                self.message =
+                    "Zum Einrichten braucht die Box eine Verbindung zum Netzwerk.".into();
+            }
+        }
+    }
+
+    /// Whether the page for setting up the box is open and has been used.
+    fn changed(&self) -> bool {
+        matches!(&self.panel, Panel::Setup(_, Some(server)) if server.saved())
     }
 
     fn start_learning(&mut self) {
@@ -514,8 +539,8 @@ fn render_panel(home: &Home, state: &State) {
             text = "OK: auswählen      Zurück: schließen".into();
             for (index, name) in SETTINGS.into_iter().enumerate() {
                 let note = match (index, state.learned) {
-                    (1, 0) => "keine".into(),
-                    (1, count) => slint::format!("{count}"),
+                    (2, 0) => "keine".into(),
+                    (2, count) => slint::format!("{count}"),
                     _ => "".into(),
                 };
                 rows.push(Row {
@@ -524,6 +549,15 @@ fn render_panel(home: &Home, state: &State) {
                     selected: index == *selected,
                 });
             }
+        }
+        Panel::Setup(address, _) => {
+            title = "Einrichten";
+            article.title = address.clone();
+            article.text = "Öffne diese Adresse am Handy oder PC im selben Netzwerk, oder scanne \
+                den Code.\n\nDie Seite ist nur erreichbar, solange dieses Fenster offen ist."
+                .into();
+            text = "Zurück: fertig".into();
+            home.set_panel_code(qr_code(address));
         }
         Panel::News => {
             title = "Nachrichten";
@@ -548,6 +582,7 @@ fn render_panel(home: &Home, state: &State) {
             }
         }
     }
+    home.set_panel_has_code(matches!(state.panel, Panel::Setup(..)));
     home.set_panel(!title.is_empty());
     home.set_panel_title(title.into());
     home.set_panel_rows(ModelRc::from(rows.as_slice()));
@@ -555,6 +590,22 @@ fn render_panel(home: &Home, state: &State) {
     home.set_article_title(article.title.into());
     home.set_article_text(article.text.into());
     home.set_panel_text(text.into());
+}
+
+/// Draws the address as black squares on white, one pixel each.
+fn qr_code(address: &str) -> slint::Image {
+    let Ok(code) = qrcode::QrCode::new(address) else {
+        return slint::Image::default();
+    };
+    let width = code.width() as u32;
+    let mut picture = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(width, width);
+    for (pixel, colour) in picture.make_mut_slice().iter_mut().zip(code.to_colors()) {
+        *pixel = match colour {
+            qrcode::Color::Dark => slint::Rgb8Pixel::new(0, 0, 0),
+            qrcode::Color::Light => slint::Rgb8Pixel::new(255, 255, 255),
+        };
+    }
+    slint::Image::from_rgb8(picture)
 }
 
 fn minutes(time: &str) -> Option<u32> {
@@ -589,7 +640,7 @@ pub fn run(
 ) -> Result<Option<String>, slint::PlatformError> {
     let home = Home::new()?;
     let mut state = State {
-        radio: catalog::load_radio(false),
+        radio: catalog::load_radio(&config, false),
         place: config.place.clone(),
         last_tv: config::last_tv(),
         message,
@@ -631,9 +682,10 @@ pub fn run(
         let (radio, chosen) = (radio.clone(), chosen.clone());
         changing(Box::new(move |state| {
             match state.panel {
-                Panel::Learning(..) | Panel::News => return,
-                Panel::Settings(0) => return state.start_learning(),
-                Panel::Settings(1) => {
+                Panel::Learning(..) | Panel::News | Panel::Setup(..) => return,
+                Panel::Settings(0) => return state.start_setup(),
+                Panel::Settings(1) => return state.start_learning(),
+                Panel::Settings(2) => {
                     let error = remote::forget().and_then(|()| remote::apply()).err();
                     let message = error.map_or("Angelernte Tasten gelöscht.".into(), |error| {
                         format!("Das Löschen hat nicht geklappt: {error}")
@@ -693,13 +745,25 @@ pub fn run(
     home.on_activate(activate);
     // As a service the screen stays, since there is nothing behind it but the login.
     let service = std::env::var_os("INVOCATION_ID").is_some();
+    let leave_changed = {
+        let chosen = chosen.clone();
+        move |state: &State| {
+            let changed = state.changed();
+            if changed {
+                *chosen.borrow_mut() = Some(CHANGED.into());
+                quit();
+            }
+            changed
+        }
+    };
+    let changed = leave_changed.clone();
     home.on_leave(changing(Box::new(move |state| {
-        if !state.close() && !service {
+        if !changed(state) && !state.close() && !service {
             quit();
         }
     })));
-    home.on_menu(changing(Box::new(|state| {
-        if !state.close() {
+    home.on_menu(changing(Box::new(move |state| {
+        if !leave_changed(state) && !state.close() {
             state.panel = Panel::Settings(0);
         }
     })));
@@ -791,7 +855,7 @@ fn start_loading(config: Config) -> Receiver<Loaded> {
     thread::spawn(move || {
         // The receiver is gone if the screen has been left meanwhile.
         let _ = sender.send(Loaded::Tv(catalog::load_tv(&config, true)));
-        let _ = sender.send(Loaded::Radio(catalog::load_radio(true)));
+        let _ = sender.send(Loaded::Radio(catalog::load_radio(&config, true)));
     });
     receiver
 }

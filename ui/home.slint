@@ -69,6 +69,8 @@ export component Home inherits Window {
     in property <string> panel-title;
     in property <[Row]> panel-rows;
     in property <string> panel-key;
+    in property <bool> panel-has-code;
+    in property <image> panel-code;
     in property <string> panel-text;
     // All channels of a card; looks like the channel list in `data/zap.lua`.
     in property <bool> overview;
@@ -373,7 +375,7 @@ export component Home inherits Window {
         background: #070b1fd0;
         Rectangle {
             width: 1040 * u;
-            height: (article-title == "" ? 560 : 680) * u;
+            height: (article-title == "" ? 620 : 680) * u;
             border-radius: 28 * u;
             background: light;
             Text {
@@ -408,7 +410,7 @@ export component Home inherits Window {
             VerticalLayout {
                 x: 64 * u;
                 y: 142 * u;
-                width: parent.width - 128 * u;
+                width: parent.width - (panel-has-code ? 460 : 128) * u;
                 height: self.preferred-height;
                 spacing: 20 * u;
                 Text {
@@ -423,6 +425,20 @@ export component Home inherits Window {
                     wrap: word-wrap;
                     font-size: 32 * u;
                     color: dark;
+                }
+            }
+            if panel-has-code: Rectangle {
+                x: parent.width - self.width - 56 * u;
+                y: 130 * u;
+                width: 330 * u;
+                height: 330 * u;
+                background: white;
+                border-radius: 14 * u;
+                Image {
+                    width: 270 * u;
+                    height: 270 * u;
+                    source: panel-code;
+                    image-rendering: pixelated;
                 }
             }
             Text {

@@ -9,9 +9,7 @@ const MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Returns the playlist at `url`. An old copy is used if the download fails.
 pub fn playlist(url: &str, cache: &Path) -> Result<String, String> {
-    text(url, cache, MAX_AGE, |text| {
-        text.trim_start_matches('\u{feff}').starts_with("#EXTM3U")
-    })
+    text(url, cache, MAX_AGE, |text| text.contains("#EXTINF"))
 }
 
 /// Returns the text at `url`, from the copy in `cache` if that is not older than `max_age`.
@@ -87,7 +85,7 @@ fn get(url: &str) -> Result<Vec<u8>, String> {
         .args([
             "-fsSL",
             "--proto",
-            "=https",
+            "=http,https",
             "--max-time",
             "20",
             "--max-filesize",

@@ -96,6 +96,9 @@ impl Player {
         command
             .args(["--ytdl=no", "--idle=yes", "--force-window=immediate"])
             .arg("--network-timeout=10")
+            // The playlist is a local file, for which mpv reads only one second ahead; any
+            // slower download would stop the picture.
+            .arg("--cache=yes")
             .args(["--osc=no", "--osd-font=Open Sans", "--osd-font-size=36"])
             .arg(format!("--script={}", script.display()))
             .args(self.device_arguments(Kind::Tv))

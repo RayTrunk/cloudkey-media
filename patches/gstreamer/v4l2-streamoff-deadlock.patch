@@ -1,0 +1,49 @@
+GStreamer: v4l2bufferpool: do not reallocate buffers during streamoff
+
+gst_v4l2_buffer_pool_flush() and gst_v4l2_buffer_pool_orphan() call streamoff with the object lock
+taken. A buffer freed by that emits "group-released", whose handler reallocates and queues it, and
+gst_v4l2_buffer_pool_qbuf() then waits for the same lock forever. Seen in WebKit (YouTube) when a
+video ends, changes or is flushed. Also present in 1.28.10.
+
+--- a/sys/v4l2/gstv4l2bufferpool.c
++++ b/sys/v4l2/gstv4l2bufferpool.c
+@@ -749,6 +749,8 @@
+   if (!pool->streaming)
+     return;
+ 
++  g_atomic_int_set (&pool->stopping, TRUE);
++
+   switch (obj->mode) {
+     case GST_V4L2_IO_MMAP:
+     case GST_V4L2_IO_USERPTR:
+@@ -790,6 +792,8 @@
+       g_atomic_int_add (&pool->num_queued, -1);
+     }
+   }
++
++  g_atomic_int_set (&pool->stopping, FALSE);
+ }
+ 
+ static void
+@@ -800,6 +804,11 @@
+ 
+   g_atomic_int_set (&pool->buffer_state[index], BUFFER_STATE_FREE);
+ 
++  /* Reallocating queues the buffer, which needs the object lock that the
++   * callers of streamoff hold. streamon reallocates what is missing. */
++  if (g_atomic_int_get (&pool->stopping))
++    return;
++
+   gst_v4l2_buffer_pool_resurrect_buffer (pool);
+ }
+ 
+--- a/sys/v4l2/gstv4l2bufferpool.h
++++ b/sys/v4l2/gstv4l2bufferpool.h
+@@ -95,6 +95,7 @@
+ 
+   /* signal handlers */
+   gulong group_released_handler;
++  gint stopping;               /* streamoff is running, atomic */
+ 
+   /* Control to warn only once on buggy feild driver bug */
+   gboolean has_warned_on_buggy_field;

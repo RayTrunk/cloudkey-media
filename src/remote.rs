@@ -194,16 +194,6 @@ pub fn apply() -> std::io::Result<()> {
     device::set(&all(learned()), |key| key.code)
 }
 
-/// The same for a browser, where the Back key goes back. Esc does not reach the page in WebKit.
-pub fn apply_for_browser() -> std::io::Result<()> {
-    const ESC: u32 = 1;
-    const BACK: u32 = 158;
-    device::set(&all(learned()), |key| match key.code {
-        ESC => BACK,
-        code => code,
-    })
-}
-
 pub use device::{Keys, Receiver};
 
 #[cfg(target_os = "linux")]

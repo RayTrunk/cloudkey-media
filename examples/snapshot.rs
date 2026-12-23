@@ -88,6 +88,13 @@ fn main() {
             (state, now)
         }),
         ("gear", with(Panel::Closed, true)),
+        (
+            "setup",
+            with(
+                Panel::Setup("http://192.168.0.20:8080/abc234".into(), None),
+                true,
+            ),
+        ),
         ("settings", with(Panel::Settings(0), true)),
         (
             "learning",

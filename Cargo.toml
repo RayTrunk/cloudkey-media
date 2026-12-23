@@ -1,6 +1,6 @@
 [package]
 name = "cloudkey-media"
-version = "0.1.15"
+version = "0.1.20"
 edition = "2024"
 license = "MIT"
 description = "TV interface for Linux TV boxes"
@@ -8,10 +8,11 @@ description = "TV interface for Linux TV boxes"
 [features]
 default = ["ui"]
 # The home screen. Binaries with this feature contain Slint and are covered by the GPLv3.
-ui = ["dep:slint", "dep:slint-build", "dep:chrono"]
+ui = ["dep:slint", "dep:slint-build", "dep:chrono", "dep:qrcode"]
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"], optional = true }
+qrcode = { version = "0.14.1", default-features = false, optional = true }
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg"], optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]

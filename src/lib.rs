@@ -11,6 +11,8 @@ pub mod m3u;
 pub mod news;
 pub mod player;
 pub mod remote;
+#[cfg(feature = "ui")]
+pub mod setup;
 pub mod sky;
 pub mod volume;
 pub mod weather;

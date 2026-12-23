@@ -1,0 +1,23 @@
+GStreamer: v4l2videodec: keep flushing when the capture queue was just set up
+
+FLUSH_START sets the device poll to flushing and waits for the output thread. If that thread is
+setting up a new capture queue at that moment (start or resolution change), activating the pool ends
+the flushing again. The thread then polls forever and the seek never returns. The code already
+handles this for stopping, but not for flushing.
+
+--- a/sys/v4l2/gstv4l2videodec.c
++++ b/sys/v4l2/gstv4l2videodec.c
+@@ -787,9 +787,11 @@
+ 
+       /*
+        * In case we are flushing or stopping the element, ensure the active
+-       * state is reflected onto the newly create pool.
++       * state is reflected onto the newly create pool. Activating that pool
++       * has reset the flushing state set by a concurrent FLUSH_START.
+        */
+-      if (!g_atomic_int_get (&self->active))
++      if (!g_atomic_int_get (&self->active)
++          || GST_PAD_IS_FLUSHING (decoder->sinkpad))
+         gst_v4l2_object_unlock (self->v4l2capture);
+     }
+ 
