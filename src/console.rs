@@ -38,6 +38,33 @@ pub fn show(number: u8) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Waits until no other program of this user holds the display. The helpers of a browser
+/// do so for a moment after it has ended, and nothing else can draw until then.
+pub fn wait_for_display() {
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    while display_is_taken() {
+        if start.elapsed() > Duration::from_secs(5) {
+            eprintln!("cloudkey-media: another program keeps the display");
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Never the case on systems without /proc.
+fn display_is_taken() -> bool {
+    let own = std::process::id().to_string();
+    let processes = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+    processes
+        .filter(|process| process.file_name().to_string_lossy() != own)
+        // Not readable for processes of other users and for those that have ended meanwhile.
+        .filter_map(|process| std::fs::read_dir(process.path().join("fd")).ok())
+        .flat_map(|files| files.flatten())
+        .filter_map(|file| std::fs::read_link(file.path()).ok())
+        .any(|target| target.to_string_lossy().starts_with("/dev/dri/card"))
+}
+
 /// Keeps keys from being written on the console, and discards them when dropped. Programs
 /// that read the keyboard directly do not take them from the console.
 pub struct Silent {

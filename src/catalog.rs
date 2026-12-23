@@ -7,6 +7,11 @@ use crate::m3u::{self, Entry};
 /// iptv-org list for Germany.
 pub const TV_LIST_URL: &str = "https://iptv-org.github.io/iptv/countries/de.m3u";
 
+/// Curated list of radio stations, one file each. Those in DEMOTED have gone or are not
+/// recommended any more. The list has no license, so it is not part of this program.
+const RADIO_LIST_URL: &str =
+    "https://github.com/mikepierce/internet-radio-streams/archive/refs/heads/main.tar.gz";
+
 /// Streams of the broadcasters themselves that are missing from the iptv-org list.
 const TV_BUILTIN: &str = include_str!("../data/tv-de.m3u");
 const RADIO_BUILTIN: &str = include_str!("../data/radio-de.m3u");
@@ -137,10 +142,47 @@ pub fn radio() -> Vec<Channel> {
         .map(|entry| Channel {
             id: entry.id.clone(),
             name: entry.name.clone(),
-            group: String::new(),
+            group: "Deutschland".into(),
             streams: vec![entry],
         })
         .collect()
+}
+
+/// The built-in stations, followed by those of the list in the cache, or of an up-to-date
+/// list if `online`.
+pub fn load_radio(online: bool) -> Vec<Channel> {
+    let cache = config::cache_dir().join("radio.m3u");
+    let list = if online {
+        fetch::archive(RADIO_LIST_URL, "*/DEMOTED/*", &cache).unwrap_or_else(|error| {
+            eprintln!("cloudkey-media: {error}");
+            String::new()
+        })
+    } else {
+        std::fs::read_to_string(&cache).unwrap_or_default()
+    };
+    let mut stations = radio();
+    let own = stations.len();
+    add_all(&mut stations, &list);
+    group_by_family(&mut stations[own..]);
+    stations
+}
+
+/// The radio list has no groups. Stations of a family start with the same word; those of
+/// small families are put together.
+fn group_by_family(stations: &mut [Channel]) {
+    const LARGE: usize = 4;
+    let family = |station: &Channel| {
+        let word = station.name.split_whitespace().next();
+        word.unwrap_or_default().to_string()
+    };
+    let families: Vec<_> = stations.iter().map(family).collect();
+    for (station, family) in stations.iter_mut().zip(&families) {
+        let size = families.iter().filter(|other| *other == family).count();
+        station.group = match size >= LARGE && family != "Radio" {
+            true => family.clone(),
+            false => "International".into(),
+        };
+    }
 }
 
 /// Finds a channel by id or name, ignoring case; the start of a name is enough.
@@ -252,6 +294,24 @@ https://extra.example/x.m3u8
         assert!(from_broadcaster("https://mcdn.br.de/x"));
         assert!(!from_broadcaster("https://notbr.de/x"));
         assert!(!from_broadcaster("https://br.de.evil.example/x"));
+    }
+
+    #[test]
+    fn large_families_of_radio_stations_get_a_group() {
+        let names = ["BBC 1", "BBC 2", "BBC 3", "BBC 4", "FIP", "FIP Jazz"];
+        let names = names.into_iter().chain(["Radio A"; 5]);
+        let mut stations: Vec<_> = names
+            .map(|name| Channel {
+                id: name.into(),
+                name: name.into(),
+                group: OTHER.into(),
+                streams: Vec::new(),
+            })
+            .collect();
+        group_by_family(&mut stations);
+        let groups: Vec<_> = stations.iter().map(|s| s.group.as_str()).collect();
+        assert_eq!(groups[..4], ["BBC"; 4]);
+        assert_eq!(groups[4..], ["International"; 7]);
     }
 
     #[test]

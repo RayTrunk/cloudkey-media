@@ -129,6 +129,8 @@ impl Player {
         Command::new(&self.mpv)
             .arg("--no-terminal")
             .args(self.arguments(&channel.streams[0], &channel.name, Kind::Radio))
+            // mpv goes on to the next one if a stream does not open or ends.
+            .args(channel.streams[1..].iter().map(|stream| &stream.url))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

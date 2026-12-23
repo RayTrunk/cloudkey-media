@@ -42,7 +42,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 .map_err(|e| format!("cannot switch to console {number}: {e}"));
         }
         Some("tv") => (Kind::Tv, catalog::load_tv(&config, true)),
-        Some("radio") => (Kind::Radio, catalog::radio()),
+        Some("radio") => (Kind::Radio, catalog::load_radio(true)),
         Some("-h" | "--help") => {
             println!("{USAGE}");
             return Ok(());
@@ -111,16 +111,16 @@ fn show_home(config: &config::Config) -> Result<(), String> {
             .map_err(|e| format!("cannot start the home screen: {e}"))?;
         if !screen.status.success() {
             let error = format!("home screen: {}, see {}", screen.status, log.display());
-            // An exit code means a reported error, such as no display. After a crash the
-            // screen comes back, unless it crashes again and again.
+            // The screen comes back, unless it fails again and again.
             crashes = match started.elapsed() < Duration::from_secs(10) {
                 true => crashes + 1,
                 false => 1,
             };
-            if screen.status.code().is_some() || crashes > 3 {
+            if crashes > 3 {
                 return Err(error);
             }
             eprintln!("cloudkey-media: {error}");
+            std::thread::sleep(Duration::from_secs(1));
             message = "Der Startbildschirm wurde nach einem Fehler neu gestartet.".into();
             continue;
         }

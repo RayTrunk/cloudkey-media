@@ -17,6 +17,7 @@ pub struct Entry {
     pub url: String,
 }
 
+/// Further addresses below an entry are other streams of the same channel.
 /// Entries without a usable http(s) address are skipped: the lists come from the
 /// internet, and mpv would also open local files and other protocols.
 pub fn parse(text: &str) -> Vec<Entry> {
@@ -29,13 +30,13 @@ pub fn parse(text: &str) -> Vec<Entry> {
             if let Some(entry) = &mut current {
                 entry.user_agent = Some(agent.to_string());
             }
-        } else if !line.is_empty()
-            && !line.starts_with('#')
-            && let Some(mut entry) = current.take()
-            && is_stream_url(line)
-        {
-            entry.url = line.to_string();
-            entries.push(entry);
+        } else if !line.is_empty() && !line.starts_with('#') {
+            // Nothing below an address that is not allowed gets its title.
+            current = current.filter(|_| is_stream_url(line));
+            entries.extend(current.clone().map(|entry| Entry {
+                url: line.to_string(),
+                ..entry
+            }));
         }
     }
     entries
@@ -132,6 +133,20 @@ mod tests {
                 url: "https://a.example/live.m3u8".into(),
             }]
         );
+    }
+
+    #[test]
+    fn further_addresses_belong_to_the_same_channel() {
+        let list = "#EXTM3U\nhttp://a.example/0\n#EXTINF:-1, A\n#EXTGENRE: x\nhttp://a.example/1\n\
+                    \nhttps://a.example/2\n#EXTINF:-1,B\nhttp://b.example/\n";
+        let entries = parse(list);
+        let found: Vec<_> = entries.iter().map(|e| (&*e.name, &*e.url)).collect();
+        let expected = [
+            ("A", "http://a.example/1"),
+            ("A", "https://a.example/2"),
+            ("B", "http://b.example/"),
+        ];
+        assert_eq!(found, expected);
     }
 
     #[test]

@@ -66,7 +66,17 @@ fn main() {
         state.move_row(1);
         (state, now)
     };
+    let overview = |card: usize, group: usize, row: usize| {
+        let (mut state, now) = scene(card, 16, true);
+        for (index, channel) in state.radio.iter_mut().enumerate().skip(9) {
+            channel.group = format!("Rubrik {}", index % 3);
+        }
+        state.panel = Panel::Overview(group, row);
+        (state, now)
+    };
     let scenes = [
+        ("overview-tv", overview(0, 0, 1)),
+        ("overview-radio", overview(2, 0, 4)),
         ("news", {
             let (mut state, now) = news(Panel::Closed);
             state.move_row(1);

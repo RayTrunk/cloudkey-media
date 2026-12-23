@@ -6,6 +6,14 @@ export struct Row {
     selected: bool,
 }
 
+// A row of the overview.
+export struct Station {
+    number: string,
+    name: string,
+    note: string,
+    selected: bool,
+}
+
 export struct Hour {
     label: string,
     value: string,
@@ -62,6 +70,11 @@ export component Home inherits Window {
     in property <[Row]> panel-rows;
     in property <string> panel-key;
     in property <string> panel-text;
+    // All channels of a card; looks like the channel list in `data/zap.lua`.
+    in property <bool> overview;
+    in property <string> overview-title;
+    in property <[Row]> overview-groups;
+    in property <[Station]> overview-stations;
     in property <string> article-title;
     in property <string> article-text;
 
@@ -272,9 +285,88 @@ export component Home inherits Window {
     Text {
         x: 96 * u;
         y: 1002 * u;
-        text: message != "" ? message : "Pfeile: auswählen      OK: starten";
+        text: message != "" ? message : "Pfeile: auswählen      OK: öffnen";
         font-size: 27 * u;
         color: message != "" ? #ffd37a : light;
+    }
+
+    if overview: Rectangle {
+        property <color> sun: #f8cf9c;
+        property <color> ink: #070b1f;
+        property <color> soft: #bcc8dc;
+        background: #070b1f66;
+        Rectangle {
+            x: 0;
+            width: 1260 * u;
+            background: ink;
+            Text {
+                x: 96 * u;
+                y: 84 * u - self.height / 2;
+                text: overview-title;
+                font-size: 40 * u;
+                font-weight: 600;
+                color: white;
+            }
+            Text {
+                x: 1200 * u - self.width;
+                y: 84 * u - self.height / 2;
+                text: time;
+                font-size: 32 * u;
+                color: soft;
+            }
+            for row[r] in overview-groups: Rectangle {
+                x: 72 * u;
+                y: (164 + r * 72) * u;
+                width: 410 * u;
+                height: 64 * u;
+                border-radius: 14 * u;
+                background: row.selected ? #2a3463 : transparent;
+                Text {
+                    x: 24 * u;
+                    width: parent.width - 36 * u;
+                    text: row.name;
+                    overflow: elide;
+                    font-size: 28 * u;
+                    color: row.selected ? sun : soft;
+                }
+            }
+            for row[r] in overview-stations: Rectangle {
+                x: 510 * u;
+                y: (162 + r * 72) * u;
+                width: 702 * u;
+                height: 68 * u;
+                border-radius: 14 * u;
+                background: row.selected ? sun : transparent;
+                Text {
+                    x: 86 * u - self.width;
+                    text: row.number;
+                    font-size: 24 * u;
+                    color: row.selected ? ink : soft;
+                }
+                Text {
+                    x: 114 * u;
+                    width: (row.note == "" ? 572 : 370) * u;
+                    text: row.name;
+                    overflow: elide;
+                    font-size: 31 * u;
+                    color: row.selected ? ink : white;
+                }
+                Text {
+                    x: parent.width - self.width - 20 * u;
+                    text: row.note;
+                    font-size: 24 * u;
+                    color: row.selected ? ink : sun;
+                }
+            }
+            Text {
+                x: 96 * u;
+                y: 1024 * u - self.height / 2;
+                text: message != "" ? message
+                    : "Links/Rechts: Rubrik    Hoch/Runter: Sender    OK: starten    Zurück: schließen";
+                font-size: 24 * u;
+                color: message != "" ? #ffd37a : soft;
+            }
+        }
     }
 
     if panel: Rectangle {

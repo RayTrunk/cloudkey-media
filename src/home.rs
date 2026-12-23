@@ -37,6 +37,8 @@ pub const NEWS: usize = 3;
 const WEATHER: usize = 4;
 const CARDS: usize = 5;
 const VISIBLE_ROWS: usize = 3;
+/// Rows of the overview.
+const OVERVIEW_ROWS: usize = 11;
 
 const WEEKDAYS: [&str; 7] = [
     "Montag",
@@ -78,6 +80,8 @@ pub enum Panel {
     Learning(Learner, Option<remote::Receiver>),
     /// The selected article.
     News,
+    /// All channels of the card by groups, with the selected group and the row in it.
+    Overview(usize, usize),
 }
 
 /// Everything the screen shows apart from the time.
@@ -136,6 +140,68 @@ impl State {
         let selected = self.tv.get(self.rows[TV]).map_or(&self.last_tv, |c| &c.id);
         self.rows[TV] = channels.iter().position(|c| c.id == *selected).unwrap_or(0);
         self.tv = channels;
+        self.refresh_overview();
+    }
+
+    /// Shows new radio stations and keeps the selected one.
+    pub fn set_radio(&mut self, stations: Vec<Channel>) {
+        let selected = self.radio.get(self.rows[RADIO]);
+        let place = selected.and_then(|s| stations.iter().position(|c| c.id == s.id));
+        self.rows[RADIO] = place.unwrap_or(0);
+        self.radio = stations;
+        self.refresh_overview();
+    }
+
+    /// Groups of the card with the places of their channels in the list.
+    fn groups(&self) -> Vec<(&str, Vec<usize>)> {
+        let mut groups: Vec<(&str, Vec<usize>)> = Vec::new();
+        for (index, channel) in self.list().iter().enumerate() {
+            match groups.iter_mut().find(|(name, _)| *name == channel.group) {
+                Some((_, places)) => places.push(index),
+                None => groups.push((&channel.group, vec![index])),
+            }
+        }
+        groups
+    }
+
+    /// Opens the overview at the selected channel.
+    fn open_overview(&mut self) {
+        let selected = self.rows[self.card];
+        let place = self
+            .groups()
+            .iter()
+            .enumerate()
+            .find_map(|(group, (_, places))| {
+                let row = places.iter().position(|&place| place == selected)?;
+                Some((group, row))
+            });
+        self.panel = match place {
+            Some((group, row)) => Panel::Overview(group, row),
+            None => Panel::Closed,
+        };
+    }
+
+    /// Channels may have changed their places.
+    fn refresh_overview(&mut self) {
+        if matches!(self.panel, Panel::Overview(..)) {
+            self.open_overview();
+        }
+    }
+
+    /// Moves in the overview; the card follows.
+    fn move_overview(&mut self, group_step: i32, row_step: i32) {
+        let Panel::Overview(group, row) = self.panel else {
+            return;
+        };
+        let groups = self.groups();
+        let next = moved(group, group_step, groups.len());
+        let row = match next == group {
+            true => moved(row, row_step, groups[group].1.len()),
+            false => 0,
+        };
+        let place = groups[next].1[row];
+        self.rows[self.card] = place;
+        self.panel = Panel::Overview(next, row);
     }
 
     fn list(&self) -> &[Channel] {
@@ -149,7 +215,7 @@ impl State {
     /// The gear comes after the last card.
     pub fn move_card(&mut self, step: i32) {
         if !matches!(self.panel, Panel::Closed) {
-            return;
+            return self.move_overview(step, 0);
         }
         if self.gear {
             self.gear = step > 0;
@@ -168,6 +234,7 @@ impl State {
                 return;
             }
             Panel::Learning(..) => return,
+            Panel::Overview(..) => return self.move_overview(0, step),
             // Leaves out the video, which has nothing to read.
             Panel::News => {
                 let next = moved(self.rows[NEWS], step, self.news.len());
@@ -217,9 +284,7 @@ impl State {
             return self.weather_rows(now);
         }
         let (count, selected) = (self.count(), self.rows[self.card]);
-        let first = selected
-            .saturating_sub(1)
-            .min(count.saturating_sub(VISIBLE_ROWS));
+        let first = first_row(selected, count, VISIBLE_ROWS);
         let row = |index: usize| {
             let (name, note) = match self.card {
                 NEWS => (&self.news[index].title, ""),
@@ -270,7 +335,7 @@ impl State {
     fn close(&mut self) -> bool {
         self.panel = match self.panel {
             Panel::Closed => return std::mem::take(&mut self.gear),
-            Panel::Settings(_) | Panel::News => Panel::Closed,
+            Panel::Settings(_) | Panel::News | Panel::Overview(..) => Panel::Closed,
             Panel::Learning(..) => Panel::Settings(0),
         };
         true
@@ -336,6 +401,13 @@ impl State {
     }
 }
 
+/// First of the visible rows, so that the selected one is in the middle if possible.
+fn first_row(selected: usize, count: usize, visible: usize) -> usize {
+    selected
+        .saturating_sub(visible / 2)
+        .min(count.saturating_sub(visible))
+}
+
 fn moved(position: usize, step: i32, count: usize) -> usize {
     position
         .saturating_add_signed(step as isize)
@@ -353,6 +425,7 @@ pub fn render(home: &Home, state: &State, now: &Now) {
 
     home.set_gear(state.gear);
     render_panel(home, state);
+    render_overview(home, state);
 
     let (mut sunrise, mut sunset, mut wet) = (7 * 60, 19 * 60, false);
     let mut hours = Vec::new();
@@ -395,11 +468,47 @@ pub fn render(home: &Home, state: &State, now: &Now) {
     });
 }
 
+fn render_overview(home: &Home, state: &State) {
+    let Panel::Overview(group, row) = state.panel else {
+        home.set_overview(false);
+        return;
+    };
+    let groups = state.groups();
+    let first = first_row(group, groups.len(), OVERVIEW_ROWS);
+    let names: Vec<_> = (first..groups.len().min(first + OVERVIEW_ROWS))
+        .map(|index| Row {
+            name: groups[index].0.into(),
+            note: "".into(),
+            selected: index == group,
+        })
+        .collect();
+    let places = &groups[group].1;
+    let first = first_row(row, places.len(), OVERVIEW_ROWS);
+    let stations: Vec<_> = (first..places.len().min(first + OVERVIEW_ROWS))
+        .map(|index| {
+            let channel = &state.list()[places[index]];
+            Station {
+                number: slint::format!("{}", places[index] + 1),
+                name: channel.name.as_str().into(),
+                note: state.note(channel).into(),
+                selected: index == row,
+            }
+        })
+        .collect();
+    home.set_overview_title(match state.card {
+        TV => "Live-TV".into(),
+        _ => "Radio".into(),
+    });
+    home.set_overview_groups(ModelRc::from(names.as_slice()));
+    home.set_overview_stations(ModelRc::from(stations.as_slice()));
+    home.set_overview(true);
+}
+
 fn render_panel(home: &Home, state: &State) {
     let (mut title, mut rows, mut key, mut text) = ("", Vec::new(), "", String::new());
     let mut article = Article::default();
     match &state.panel {
-        Panel::Closed => {}
+        Panel::Closed | Panel::Overview(..) => {}
         Panel::Settings(selected) => {
             title = "Einstellungen";
             text = "OK: auswählen      Zurück: schließen".into();
@@ -439,7 +548,7 @@ fn render_panel(home: &Home, state: &State) {
             }
         }
     }
-    home.set_panel(!matches!(state.panel, Panel::Closed));
+    home.set_panel(!title.is_empty());
     home.set_panel_title(title.into());
     home.set_panel_rows(ModelRc::from(rows.as_slice()));
     home.set_panel_key(key.into());
@@ -455,6 +564,7 @@ fn minutes(time: &str) -> Option<u32> {
 
 enum Loaded {
     Tv(Vec<Channel>),
+    Radio(Vec<Channel>),
     Weather(Weather),
     News(Vec<Article>),
 }
@@ -479,7 +589,7 @@ pub fn run(
 ) -> Result<Option<String>, slint::PlatformError> {
     let home = Home::new()?;
     let mut state = State {
-        radio: catalog::radio(),
+        radio: catalog::load_radio(false),
         place: config.place.clone(),
         last_tv: config::last_tv(),
         message,
@@ -535,7 +645,7 @@ pub fn run(
                     state.panel = Panel::Settings(0);
                     return;
                 }
-                Panel::Closed => {}
+                Panel::Closed | Panel::Overview(..) => {}
             }
             if state.card == YOUTUBE {
                 *chosen.borrow_mut() = Some(youtube::ID.into());
@@ -552,6 +662,10 @@ pub fn run(
                     None => {}
                 }
                 return;
+            }
+            if matches!(state.panel, Panel::Closed) {
+                state.message.clear();
+                return state.open_overview();
             }
             let Some(channel) = state.selected().cloned() else {
                 return;
@@ -613,6 +727,7 @@ pub fn run(
                 changed = true;
                 match item {
                     Loaded::Tv(channels) => state.set_tv(channels),
+                    Loaded::Radio(stations) => state.set_radio(stations),
                     Loaded::Weather(weather) => state.weather = Some(weather),
                     Loaded::News(articles) => state.set_news(articles),
                 }
@@ -676,6 +791,7 @@ fn start_loading(config: Config) -> Receiver<Loaded> {
     thread::spawn(move || {
         // The receiver is gone if the screen has been left meanwhile.
         let _ = sender.send(Loaded::Tv(catalog::load_tv(&config, true)));
+        let _ = sender.send(Loaded::Radio(catalog::load_radio(true)));
     });
     receiver
 }
@@ -792,6 +908,41 @@ mod tests {
         assert!(state.close());
         assert!(state.close());
         assert!(!state.close());
+    }
+
+    #[test]
+    fn the_overview_shows_all_groups() {
+        let mut list = channels(&["a", "b", "c", "d"]);
+        for (channel, group) in list.iter_mut().zip(["x", "y", "x", "y"]) {
+            channel.group = group.into();
+        }
+        let mut state = State::default();
+        state.open_overview();
+        assert!(matches!(state.panel, Panel::Closed));
+
+        state.set_tv(list.clone());
+        state.move_row(1);
+        state.move_row(1);
+        state.open_overview();
+        assert!(matches!(state.panel, Panel::Overview(0, 1)));
+        let groups = state.groups();
+        assert_eq!(groups, [("x", vec![0, 2]), ("y", vec![1, 3])]);
+        state.move_card(1);
+        assert_eq!((state.card, state.rows[TV]), (TV, 1));
+        state.move_row(1);
+        state.move_row(1);
+        assert!(matches!(state.panel, Panel::Overview(1, 1)));
+        assert_eq!(state.selected().unwrap().id, "d");
+
+        // The selected channel stays selected when the list changes.
+        state.set_tv(list[2..].to_vec());
+        assert!(matches!(state.panel, Panel::Overview(1, 0)));
+        assert_eq!(state.selected().unwrap().id, "d");
+        assert!(state.close());
+        assert!(!state.gear);
+        state.open_overview();
+        state.set_tv(Vec::new());
+        assert!(matches!(state.panel, Panel::Closed));
     }
 
     #[test]

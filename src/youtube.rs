@@ -33,6 +33,9 @@ pub fn run() -> Result<(), String> {
     }
     let output = File::create(&log).map_err(failed)?;
 
+    if let Err(error) = remote::apply_for_browser() {
+        eprintln!("cloudkey-media: cannot set the keys of the remote control: {error}");
+    }
     let _silent = console::Silent::start();
     let mut keys = remote::Keys::open();
     let mut browser = Command::new("cog")
@@ -44,10 +47,7 @@ pub fn run() -> Result<(), String> {
         .arg(ADDRESS)
         .env("XDG_RUNTIME_DIR", &runtime)
         .env("GST_PLUGIN_FEATURE_RANK", H264_ONLY)
-        .env(
-            "GST_DEBUG",
-            "2,v4l2videodec:5,v4l2bufferpool:4,webkitmediaplayer:4",
-        )
+        .env("GST_DEBUG", "2,v4l2videodec:4")
         .env("GST_DEBUG_NO_COLOR", "1")
         .stdout(output.try_clone().map_err(failed)?)
         .stderr(output)
@@ -56,9 +56,9 @@ pub fn run() -> Result<(), String> {
             io::ErrorKind::NotFound => "Für YouTube fehlt das Paket cog.".into(),
             _ => failed(error),
         })?;
-    loop {
+    let result = loop {
         if let Some(status) = browser.try_wait().map_err(failed)? {
-            return match status.success() {
+            break match status.success() {
                 true => Ok(()),
                 false => Err(format!("YouTube: {status}, siehe {}", log.display())),
             };
@@ -69,10 +69,12 @@ pub fn run() -> Result<(), String> {
                 .kill()
                 .and_then(|()| browser.wait())
                 .map_err(failed)?;
-            return Ok(());
+            break Ok(());
         }
         thread::sleep(Duration::from_millis(100));
-    }
+    };
+    console::wait_for_display();
+    result
 }
 
 /// Cog keeps sockets there, which must not be accessible for others.

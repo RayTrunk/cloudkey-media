@@ -16,7 +16,6 @@ pub struct Key {
     pub name: &'static str,
     /// Key code from linux/input-event-codes.h. mpv reads its keys from the text console,
     /// which has no keys such as OK or volume, hence Enter, Esc and F8 to F10.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     code: u32,
     /// Code on the remote control of the X96 Max, which many boxes share.
     default: u64,
@@ -192,7 +191,17 @@ impl Learner {
 
 /// Tells the kernel all codes. Without a receiver there is nothing to do.
 pub fn apply() -> std::io::Result<()> {
-    device::set(&all(learned()))
+    device::set(&all(learned()), |key| key.code)
+}
+
+/// The same for a browser, where the Back key goes back. Esc does not reach the page in WebKit.
+pub fn apply_for_browser() -> std::io::Result<()> {
+    const ESC: u32 = 1;
+    const BACK: u32 = 158;
+    device::set(&all(learned()), |key| match key.code {
+        ESC => BACK,
+        code => code,
+    })
 }
 
 pub use device::{Keys, Receiver};
@@ -205,7 +214,7 @@ mod device {
     use std::os::unix::fs::OpenOptionsExt;
     use std::path::{Path, PathBuf};
 
-    use super::{Codes, KEYS};
+    use super::{Codes, KEYS, Key};
 
     /// Directories of the infrared receivers, leaving out HDMI-CEC.
     fn receivers() -> Vec<PathBuf> {
@@ -253,7 +262,7 @@ mod device {
     const EVIOCSKEYCODE_V2: u32 = 0x4028_4504;
     const BY_INDEX: u8 = 1;
 
-    pub(super) fn set(codes: &Codes) -> Result<()> {
+    pub(super) fn set(codes: &Codes, code_of: fn(&Key) -> u32) -> Result<()> {
         for receiver in receivers() {
             let Some(event) =
                 child(&receiver, "input").and_then(|input| child(&receiver.join(input), "event"))
@@ -270,7 +279,7 @@ mod device {
             for (&code, &key) in codes {
                 let mut entry = Entry {
                     len: 8,
-                    keycode: KEYS[key].code,
+                    keycode: code_of(&KEYS[key]),
                     ..Entry::default()
                 };
                 entry.scancode[..8].copy_from_slice(&code.to_ne_bytes());
@@ -296,7 +305,7 @@ mod device {
                 .custom_flags(libc::O_NONBLOCK)
                 .open(Path::new("/dev").join(name))?;
             ioctl(&file, LIRC_SET_REC_MODE, &LIRC_MODE_SCANCODE)?;
-            set(&Codes::new())?;
+            set(&Codes::new(), |key| key.code)?;
             Ok(Receiver(file))
         }
 
@@ -368,7 +377,7 @@ mod device {
 mod device {
     use std::io::{ErrorKind, Result};
 
-    pub(super) fn set(_: &super::Codes) -> Result<()> {
+    pub(super) fn set(_: &super::Codes, _: fn(&super::Key) -> u32) -> Result<()> {
         Ok(())
     }
 

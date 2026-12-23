@@ -4,15 +4,14 @@ A TV interface for Linux TV boxes, written in Rust. It is meant for boxes such a
 [BuzzTV Essential E2](https://github.com/RayTrunk/cloudkey-linux-buzztvEssentialE2) and runs directly on the
 console, without a desktop, a browser or Android.
 
-**Status:** early. The home screen, live TV and switching channels work on a BuzzTV Essential E2; radio and weather
-have only been tested on a PC so far.
+**Status:** early, tested on a BuzzTV Essential E2: home screen, live TV, YouTube, infrared remote controls.
 
 ## Installation
 
 On Debian 13 (arm64), with the package built as described below:
 
 ```sh
-sudo apt install ./cloudkey-media_0.1.12_arm64.deb
+sudo apt install ./cloudkey-media_0.1.15_arm64.deb
 ```
 
 Then start it on the TV, with your user name after the `@`. This also works over SSH:
@@ -47,6 +46,8 @@ While watching TV:
 | F9, F10, F8 | volume down, up, mute; also in the radio and YouTube |
 | Esc, Home, `q` | back to the home screen |
 
+Enter on the TV and radio cards opens all channels by groups, Enter there starts one.
+
 The gear in the corner of the home screen opens the settings; so does Tab or the Menu key.
 
 An infrared remote control works as well: OK is Enter, Back is Esc, Menu opens the channel list. The remote of the
@@ -74,8 +75,9 @@ Messages are in `~/.cache/cloudkey-media/youtube.log`.
 
 TV channels come from the list of [iptv-org](https://github.com/iptv-org/iptv), downloaded once a day. By default
 only German public broadcasters are shown, and streams served by the broadcasters themselves are preferred over
-third parties. Streams missing from that list are in [data/tv-de.m3u](data/tv-de.m3u), radio stations in
-[data/radio-de.m3u](data/radio-de.m3u). Some streams only work in Germany.
+third parties. Streams missing from that list are in [data/tv-de.m3u](data/tv-de.m3u), German radio stations
+in [data/radio-de.m3u](data/radio-de.m3u). They are followed by the curated international stations of
+[mikepierce/internet-radio-streams](https://github.com/mikepierce/internet-radio-streams), downloaded once a day. Some streams only work in Germany.
 
 This project hosts no streams. If you add other channels, check that you are allowed to watch them.
 
