@@ -41,8 +41,10 @@ rm -f "$LIB"/lib{c,m}.so "$LIB"/*.a
 export PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_SYSROOT_DIR=$SYSROOT
 export PKG_CONFIG_LIBDIR=$LIB/pkgconfig:$SYSROOT/usr/share/pkgconfig
 export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc
+# Panic messages contain the paths of the sources; do not publish those of the build machine.
+REMAP="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$WORK=/build --remap-path-prefix=$SRC=/src"
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
-export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C strip=symbols -C link-arg=-Wl,-rpath-link,$LIB -C link-arg=-Wl,--allow-shlib-undefined"
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="$REMAP -C strip=symbols -C link-arg=-Wl,-rpath-link,$LIB -C link-arg=-Wl,--allow-shlib-undefined"
 export CARGO_TARGET_DIR=$WORK/target
 (cd "$SRC" && cargo build --release --locked --target aarch64-unknown-linux-gnu)
 
@@ -143,6 +145,7 @@ EOF
 # systemd has to notice a new or changed unit.
 printf '#!/bin/sh\n[ ! -d /run/systemd/system ] || systemctl daemon-reload\n' | tee "$PKG/DEBIAN/postinst" > "$PKG/DEBIAN/postrm"
 chmod 755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"
+if grep -rlaF -e "$HOME/" -e "$WORK/" "$PKG"; then echo "ERROR: these files contain paths of this computer" >&2; exit 1; fi
 DEB=$WORK/cloudkey-media_${VERSION}_arm64.deb
 dpkg-deb --root-owner-group --build "$PKG" "$DEB"
 sha256sum "$DEB"

@@ -11,15 +11,15 @@ console, without a desktop, a browser or Android.
 On Debian 13 (arm64), with the bundle built as described below:
 
 ```sh
-tar -xf cloudkey-media-0.1.28-arm64.tar
-sudo sh cloudkey-media-0.1.28/install.sh
+tar -xf cloudkey-media-0.1.29-arm64.tar
+sudo sh cloudkey-media-0.1.29/install.sh
 ```
 
 This installs the package, ffmpeg and mpv with hardware decoding, the browser for YouTube (`--no-youtube` leaves it
 out), and starts the TV interface now and at every boot. It runs as the user who called `sudo`; another one can be
 given at the end. The video decoder itself is part of the kernel of the box.
 
-To install only the package: `sudo apt install ./cloudkey-media_0.1.28_arm64.deb`. Then start it on the TV, with your
+To install only the package: `sudo apt install ./cloudkey-media_0.1.29_arm64.deb`. Then start it on the TV, with your
 user name after the `@`. This also works over SSH:
 
 ```sh
