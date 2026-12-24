@@ -25,6 +25,8 @@ pub struct Player {
     mpv: PathBuf,
     hwdec: Option<String>,
     audio_device: Option<String>,
+    /// Arguments for the planes of the display controller.
+    planes: &'static [&'static str],
 }
 
 impl Player {
@@ -36,13 +38,12 @@ impl Player {
             Path::new("mpv")
         };
         let board = std::fs::read("/proc/device-tree/compatible").unwrap_or_default();
+        let board = String::from_utf8_lossy(&board);
         Player {
             mpv: config.mpv.clone().unwrap_or(default.into()),
-            hwdec: config
-                .hwdec
-                .clone()
-                .or(hwdec_for(&String::from_utf8_lossy(&board)).map(String::from)),
+            hwdec: config.hwdec.clone().or(hwdec_for(&board).map(String::from)),
             audio_device: config.audio_device.clone(),
+            planes: planes_for(&board),
         }
     }
 
@@ -99,6 +100,8 @@ impl Player {
             // The playlist is a local file, for which mpv reads only one second ahead; any
             // slower download would stop the picture.
             .arg("--cache=yes")
+            // Only the keys of the script: others would take screenshots or turn on filters.
+            .arg("--input-default-bindings=no")
             .args(["--osc=no", "--osd-font=Open Sans", "--osd-font-size=36"])
             .arg(format!("--script={}", script.display()))
             .args(self.device_arguments(Kind::Tv))
@@ -162,6 +165,9 @@ impl Player {
             (Kind::Tv, Some(hwdec)) => args.push(format!("--hwdec={hwdec}")),
             (Kind::Tv, None) => {}
         }
+        if kind == Kind::Tv {
+            args.extend(self.planes.iter().map(|plane| plane.to_string()));
+        }
         if let Some(device) = &self.audio_device {
             args.push(format!("--audio-device={device}"));
         }
@@ -194,6 +200,17 @@ fn hwdec_for(compatible: &str) -> Option<&'static str> {
     compatible.contains("amlogic,").then_some("v4l2m2m-copy")
 }
 
+/// mpv puts video on an overlay plane, but on the RK3528 only the primary one can show it.
+fn planes_for(compatible: &str) -> &'static [&'static str] {
+    match compatible.contains("rockchip,rk3528") {
+        true => &[
+            "--drm-draw-plane=overlay",
+            "--drm-drmprime-video-plane=primary",
+        ],
+        false => &[],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,6 +228,7 @@ mod tests {
             mpv: mpv.into(),
             hwdec: Some("v4l2m2m-copy".into()),
             audio_device: Some("alsa/x".into()),
+            planes: planes_for("vendor,box\0rockchip,rk3528\0"),
         }
     }
 
@@ -222,6 +240,8 @@ mod tests {
                 "--ytdl=no",
                 "--force-media-title=ZDF",
                 "--hwdec=v4l2m2m-copy",
+                "--drm-draw-plane=overlay",
+                "--drm-drmprime-video-plane=primary",
                 "--audio-device=alsa/x",
                 "--user-agent=A, b",
                 "--",
@@ -252,13 +272,18 @@ mod tests {
     fn radio_shows_no_video() {
         let args = player("mpv").arguments(&stream(), "SWR3", Kind::Radio);
         assert!(args.contains(&"--no-video".to_string()));
-        assert!(!args.iter().any(|a| a.starts_with("--hwdec")));
+        assert!(
+            !args
+                .iter()
+                .any(|a| a.starts_with("--hwdec") || a.starts_with("--drm"))
+        );
     }
 
     #[test]
     fn decoder_depends_on_the_board() {
         assert_eq!(hwdec_for("vendor,box\0amlogic,sm1\0"), Some("v4l2m2m-copy"));
         assert_eq!(hwdec_for("vendor,box\0allwinner,sun50i-h618\0"), None);
+        assert!(planes_for("vendor,box\0amlogic,sm1\0").is_empty());
     }
 
     #[test]

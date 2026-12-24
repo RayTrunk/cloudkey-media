@@ -21,7 +21,7 @@ use crate::player::Player;
 use crate::remote::{self, Learner, Progress};
 use crate::setup::Server;
 use crate::sky::sky;
-use crate::volume;
+use crate::volume::{self, Output};
 use crate::weather::{self, Weather, format_degrees};
 use crate::youtube;
 
@@ -31,6 +31,8 @@ slint::include_modules!();
 pub const VIDEO: &str = "video:";
 /// Returned after the settings have been changed.
 pub const CHANGED: &str = "changed:";
+/// Put before the output that has been chosen for the sound.
+pub const SOUND: &str = "sound:";
 
 /// Cards from left to right, as in `ui/home.slint`.
 const TV: usize = 0;
@@ -67,12 +69,27 @@ const MONTHS: [&str; 12] = [
     "Dezember",
 ];
 
-const SETTINGS: [&str; 4] = [
-    "Standort, TV und Radio einrichten",
-    "Fernbedienung anlernen",
-    "Angelernte Tasten löschen",
-    "Oberfläche beenden",
-];
+/// The rows of the settings.
+#[derive(Clone, Copy, PartialEq)]
+enum Setting {
+    Setup,
+    Sound,
+    Learn,
+    Forget,
+    Quit,
+}
+
+impl Setting {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Setup => "Standort, TV und Radio einrichten",
+            Self::Sound => "Tonausgabe",
+            Self::Learn => "Fernbedienung anlernen",
+            Self::Forget => "Angelernte Tasten löschen",
+            Self::Quit => "Oberfläche beenden",
+        }
+    }
+}
 
 /// What is open on top of the screen.
 #[derive(Default)]
@@ -81,6 +98,8 @@ pub enum Panel {
     Closed,
     /// The settings with the selected row.
     Settings(usize),
+    /// The outputs for the sound with the selected row.
+    Sound(usize),
     Learning(Learner, Option<remote::Receiver>),
     /// Shows the address of the page for setting up the box.
     Setup(String, Option<Server>),
@@ -111,6 +130,8 @@ pub struct State {
     pub panel: Panel,
     /// Number of learned keys of remote controls.
     pub learned: usize,
+    /// Where the sound goes, if there is a choice.
+    pub sound: Option<Output>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -236,7 +257,12 @@ impl State {
     pub fn move_row(&mut self, step: i32) {
         match &mut self.panel {
             Panel::Settings(row) => {
-                *row = moved(*row, step, SETTINGS.len());
+                let row = moved(*row, step, self.settings().len());
+                self.panel = Panel::Settings(row);
+                return;
+            }
+            Panel::Sound(row) => {
+                *row = moved(*row, step, Output::ALL.len());
                 return;
             }
             Panel::Learning(..) | Panel::Setup(..) => return,
@@ -337,13 +363,26 @@ impl State {
         .into()
     }
 
+    fn settings(&self) -> Vec<Setting> {
+        use Setting::*;
+        let mut all = vec![Setup, Sound, Learn, Forget, Quit];
+        all.retain(|setting| *setting != Sound || self.sound.is_some());
+        all
+    }
+
+    fn setting(&self, wanted: Setting) -> Panel {
+        let row = self.settings().iter().position(|s| *s == wanted);
+        Panel::Settings(row.unwrap_or(0))
+    }
+
     /// Closes what is on top; returns whether there was something.
     fn close(&mut self) -> bool {
         self.panel = match self.panel {
             Panel::Closed => return std::mem::take(&mut self.gear),
             Panel::Settings(_) | Panel::News | Panel::Overview(..) => Panel::Closed,
-            Panel::Setup(..) => Panel::Settings(0),
-            Panel::Learning(..) => Panel::Settings(1),
+            Panel::Setup(..) => self.setting(Setting::Setup),
+            Panel::Sound(_) => self.setting(Setting::Sound),
+            Panel::Learning(..) => self.setting(Setting::Learn),
         };
         true
     }
@@ -537,15 +576,31 @@ fn render_panel(home: &Home, state: &State) {
         Panel::Settings(selected) => {
             title = "Einstellungen";
             text = "OK: auswählen      Zurück: schließen".into();
-            for (index, name) in SETTINGS.into_iter().enumerate() {
-                let note = match (index, state.learned) {
-                    (2, 0) => "keine".into(),
-                    (2, count) => slint::format!("{count}"),
+            for (index, setting) in state.settings().into_iter().enumerate() {
+                let note = match (setting, state.learned) {
+                    (Setting::Sound, _) => state.sound.map_or("", Output::name).into(),
+                    (Setting::Forget, 0) => "keine".into(),
+                    (Setting::Forget, count) => slint::format!("{count}"),
                     _ => "".into(),
                 };
                 rows.push(Row {
-                    name: name.into(),
+                    name: setting.name().into(),
                     note,
+                    selected: index == *selected,
+                });
+            }
+        }
+        Panel::Sound(selected) => {
+            title = "Tonausgabe";
+            text = "OK: umschalten      Zurück: abbrechen".into();
+            for (index, output) in Output::ALL.into_iter().enumerate() {
+                rows.push(Row {
+                    name: output.name().into(),
+                    note: if state.sound == Some(output) {
+                        "eingestellt".into()
+                    } else {
+                        "".into()
+                    },
                     selected: index == *selected,
                 });
             }
@@ -646,6 +701,7 @@ pub fn run(
         message,
         card: card.min(CARDS - 1),
         learned: remote::learned().len(),
+        sound: volume::output(),
         ..State::default()
     };
     state.set_tv(catalog::load_tv(&config, false));
@@ -683,16 +739,28 @@ pub fn run(
         changing(Box::new(move |state| {
             match state.panel {
                 Panel::Learning(..) | Panel::News | Panel::Setup(..) => return,
-                Panel::Settings(0) => return state.start_setup(),
-                Panel::Settings(1) => return state.start_learning(),
-                Panel::Settings(2) => {
-                    let error = remote::forget().and_then(|()| remote::apply()).err();
-                    let message = error.map_or("Angelernte Tasten gelöscht.".into(), |error| {
-                        format!("Das Löschen hat nicht geklappt: {error}")
-                    });
-                    return state.end_learning(&message);
+                Panel::Settings(row) => match state.settings()[row] {
+                    Setting::Setup => return state.start_setup(),
+                    Setting::Sound => {
+                        let now = Output::ALL.iter().position(|o| Some(*o) == state.sound);
+                        state.panel = Panel::Sound(now.unwrap_or(0));
+                        return;
+                    }
+                    Setting::Learn => return state.start_learning(),
+                    Setting::Forget => {
+                        let error = remote::forget().and_then(|()| remote::apply()).err();
+                        let message = error.map_or("Angelernte Tasten gelöscht.".into(), |error| {
+                            format!("Das Löschen hat nicht geklappt: {error}")
+                        });
+                        return state.end_learning(&message);
+                    }
+                    Setting::Quit => return quit(),
+                },
+                // The caller switches, when the radio has released the sound card.
+                Panel::Sound(row) => {
+                    *chosen.borrow_mut() = Some(format!("{SOUND}{}", Output::ALL[row].word()));
+                    return quit();
                 }
-                Panel::Settings(_) => return quit(),
                 Panel::Closed if state.gear => {
                     state.panel = Panel::Settings(0);
                     return;
@@ -972,6 +1040,30 @@ mod tests {
         assert!(state.close());
         assert!(state.close());
         assert!(!state.close());
+    }
+
+    #[test]
+    fn the_sound_can_be_chosen_if_there_are_two_outputs() {
+        let mut state = State::default();
+        assert_eq!(state.settings().len(), 4);
+        state.sound = Some(Output::Aux);
+        state.panel = Panel::Settings(0);
+        state.move_row(1);
+        let Panel::Settings(row) = state.panel else {
+            panic!("the settings are closed");
+        };
+        assert!(state.settings()[row] == Setting::Sound);
+        state.panel = Panel::Sound(0);
+        for _ in 0..5 {
+            state.move_row(1);
+        }
+        assert!(matches!(state.panel, Panel::Sound(2)));
+        assert!(state.close());
+        assert!(matches!(state.panel, Panel::Settings(r) if r == row));
+        for _ in 0..5 {
+            state.move_row(1);
+        }
+        assert!(matches!(state.panel, Panel::Settings(4)));
     }
 
     #[test]

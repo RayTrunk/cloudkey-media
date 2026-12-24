@@ -72,7 +72,7 @@ fn show_home(mut config: config::Config) -> Result<(), String> {
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
-    use cloudkey_media::{console, home};
+    use cloudkey_media::{console, home, screen};
 
     if cfg!(target_os = "linux") && !console::is_screen() {
         return Err(
@@ -102,15 +102,20 @@ fn show_home(mut config: config::Config) -> Result<(), String> {
             File::create(&log).map_err(|e| format!("cannot write {}: {e}", log.display()))?;
         let mut command = Command::new(&program);
         console::keep_core(&mut command);
-        let screen = command
+        if let Some(mode) = screen::small_mode() {
+            command
+                .env("SLINT_DRM_MODE", mode)
+                .env("SLINT_SCALE_FACTOR", screen::SMALL_SCALE);
+        }
+        let ended = command
             .current_dir(config::cache_dir())
             .args(["home", &message, &card.to_string()])
             .stdin(Stdio::inherit())
             .stderr(errors)
             .output()
             .map_err(|e| format!("cannot start the home screen: {e}"))?;
-        if !screen.status.success() {
-            let error = format!("home screen: {}, see {}", screen.status, log.display());
+        if !ended.status.success() {
+            let error = format!("home screen: {}, see {}", ended.status, log.display());
             // The screen comes back, unless it fails again and again.
             crashes = match started.elapsed() < Duration::from_secs(10) {
                 true => crashes + 1,
@@ -124,7 +129,7 @@ fn show_home(mut config: config::Config) -> Result<(), String> {
             message = "Der Startbildschirm wurde nach einem Fehler neu gestartet.".into();
             continue;
         }
-        let id = String::from_utf8_lossy(&screen.stdout);
+        let id = String::from_utf8_lossy(&ended.stdout);
         if id.is_empty() {
             return Ok(());
         }
@@ -140,6 +145,10 @@ fn show_home(mut config: config::Config) -> Result<(), String> {
             continue;
         }
         card = 0;
+        if let Some(output) = id.strip_prefix(home::SOUND) {
+            message = cloudkey_media::volume::select(output);
+            continue;
+        }
         if id == home::CHANGED {
             message = match config::load() {
                 Ok(new) => {

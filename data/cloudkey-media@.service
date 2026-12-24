@@ -10,6 +10,8 @@ User=%i
 SupplementaryGroups=video render audio input
 # The common protocols of remote controls; without a receiver there is nothing to do.
 ExecStartPre=-+/bin/sh -c 'for rc in /sys/class/rc/rc*; do grep -qx DRV_NAME=cec $$rc/uevent || echo none +nec +rc-5 +rc-6 +jvc +sony +sanyo +sharp > $$rc/protocols; done'
+# With separate sound cards for HDMI and the audio jack, the settings write the choice to this file.
+ExecStartPre=-+/bin/sh -c 'f=/etc/cloudkey/audio; grep -qi hdmi /proc/asound/cards && grep -qi analog /proc/asound/cards || exit 0; mkdir -p /etc/cloudkey; [ -s $$f ] || echo both > $$f; chgrp audio $$f && chmod 664 $$f'
 ExecStartPre=+/usr/bin/cloudkey-media console 7
 ExecStart=/usr/bin/cloudkey-media
 ExecStopPost=+/usr/bin/cloudkey-media console 1

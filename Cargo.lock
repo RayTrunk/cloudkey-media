@@ -559,7 +559,7 @@ dependencies = [
 
 [[package]]
 name = "cloudkey-media"
-version = "0.1.20"
+version = "0.1.28"
 dependencies = [
  "chrono",
  "image",

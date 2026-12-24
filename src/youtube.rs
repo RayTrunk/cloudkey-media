@@ -6,21 +6,40 @@ use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
-use crate::{config, console, remote};
+use crate::{config, console, remote, screen};
 
 /// Returned by the home screen instead of a TV channel.
 pub const ID: &str = "youtube:";
 
 const ADDRESS: &str = "https://www.youtube.com/tv";
-/// Contains the V4L2 plugin with a fix, see `patches/gstreamer`. With the one of Debian the
-/// browser now and then freezes when it stops a video.
+/// Contains the V4L2 plugins with fixes, see `patches`. With those of Debian the browser now and
+/// then freezes when it stops a video, or does not start one.
 const PLUGINS: &str = "/usr/lib/cloudkey-media/gstreamer-1.0";
 /// Keeps the volume keys from the page, see `browser/keys.c`.
 const KEY_FILTER: &str = "/usr/lib/cloudkey-media/browser-keys.so";
 /// Without these decoders YouTube sends H.264. The hardware decoder of the Amlogic boxes shows
-/// errors in VP9, and the processor is too slow for VP9 and AV1.
-const H264_ONLY: &str = "v4l2vp9dec:NONE,v4l2vp8dec:NONE,vp9dec:NONE,vp8dec:NONE,\
-    av1dec:NONE,dav1ddec:NONE,v4l2h265dec:NONE";
+/// errors in VP9, that of the RK3528 a green strip below the picture, because it adds up to 63 rows,
+/// and the processor is too slow for VP9 and AV1. GStreamer calls decoders `v4l2sl` that need no
+/// firmware, as on Rockchip and Allwinner.
+const OTHER_DECODERS: [&str; 16] = [
+    "v4l2vp9dec",
+    "v4l2slvp9dec",
+    "vp9dec",
+    "v4l2vp8dec",
+    "v4l2slvp8dec",
+    "vp8dec",
+    "v4l2h265dec",
+    "v4l2slh265dec",
+    "v4l2slav1dec",
+    "av1dec",
+    "dav1ddec",
+    // Each of them alone makes the browser promise the format, which then does not play.
+    "v4l2slvp9alphadecodebin",
+    "vp9alphadecodebin",
+    "v4l2slvp8alphadecodebin",
+    "vp8alphadecodebin",
+    "libde265dec",
+];
 
 /// Shows YouTube until it is closed or the Home key is pressed.
 pub fn run() -> Result<(), String> {
@@ -40,7 +59,11 @@ pub fn run() -> Result<(), String> {
 
     let _silent = console::Silent::start();
     let mut keys = remote::Keys::open();
-    let mut browser = Command::new("cog")
+    let mut browser = Command::new("cog");
+    if let Some(mode) = screen::small_mode() {
+        browser.env("COG_PLATFORM_DRM_VIDEO_MODE", mode);
+    }
+    let mut browser = browser
         .args(["--platform=drm", "--platform-params=renderer=gles"])
         .arg(format!(
             "--cookie-jar=sqlite:{}",
@@ -48,7 +71,7 @@ pub fn run() -> Result<(), String> {
         ))
         .arg(ADDRESS)
         .env("XDG_RUNTIME_DIR", &runtime)
-        .env("GST_PLUGIN_FEATURE_RANK", H264_ONLY)
+        .env("GST_PLUGIN_FEATURE_RANK", h264_only())
         .env("GST_PLUGIN_PATH", PLUGINS)
         .env("LD_PRELOAD", KEY_FILTER)
         .env("GST_DEBUG", "2,v4l2videodec:4")
@@ -79,6 +102,10 @@ pub fn run() -> Result<(), String> {
     };
     console::wait_for_display();
     result
+}
+
+fn h264_only() -> String {
+    OTHER_DECODERS.map(|name| format!("{name}:NONE")).join(",")
 }
 
 /// Cog keeps sockets there, which must not be accessible for others.

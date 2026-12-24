@@ -78,6 +78,39 @@ build_gst_plugin() {
 }
 (build_gst_plugin)
 
+# The same for the decoders of Rockchip and Allwinner.
+build_codecs_plugin() {
+	local v=1.26.2 tar=$WORK/gst-plugins-bad.tar.xz src=$WORK/gst-plugins-bad
+	[ -f "$tar" ] || curl -fsSL -o "$tar" "https://deb.debian.org/debian/pool/main/g/gst-plugins-bad1.0/gst-plugins-bad1.0_$v.orig.tar.xz"
+	echo "cb116bfc3722c2de53838899006cafdb3c7c0bc69cd769b33c992a8421a9d844  $tar" | sha256sum -c --quiet -
+	rm -rf "$src" && mkdir "$src" && tar -xf "$tar" -C "$src" --strip-components=1
+	local p l
+	for p in "$SRC"/patches/gstreamer-bad/*.patch; do patch -s -p1 -d "$src" < "$p"; done
+	cd "$src/sys/v4l2codecs"
+	cat > config.h <<-EOF
+		#define VERSION "$v"
+		#define PACKAGE "gst-plugins-bad"
+		#define PACKAGE_VERSION VERSION
+		#define GETTEXT_PACKAGE "gst-plugins-bad-1.0"
+		#define GST_LICENSE "LGPL"
+		#define GST_PACKAGE_NAME "GStreamer Bad Plug-ins, changed for cloudkey-media"
+		#define GST_PACKAGE_ORIGIN "https://github.com/RayTrunk/cloudkey-media"
+		#define HAVE_MAKEDEV_IN_SYSMACROS 1
+	EOF
+	# Two libraries are missing in the sysroot; their names are enough for linking.
+	for l in codecs codecparsers; do
+		echo | aarch64-linux-gnu-gcc -shared -nostdlib -Wl,-soname,libgst$l-1.0.so.0 -o libgst$l-1.0.so -x c -
+	done
+	local flags
+	flags=$(pkg-config --cflags gstreamer-video-1.0 gstreamer-allocators-1.0 gstreamer-pbutils-1.0 gudev-1.0)
+	printf '%s\n' *.c |
+		xargs -P "$(nproc)" -I{} sh -c "aarch64-linux-gnu-gcc -c -O2 -fPIC -w -DHAVE_CONFIG_H -I. -I../../gst-libs $flags {} -o {}.o"
+	aarch64-linux-gnu-gcc -shared -s -o "$WORK/libgstv4l2codecs.so" ./*.c.o -L. -L"$LIB" -Wl,-rpath-link,"$LIB" \
+		-Wl,--allow-shlib-undefined -Wl,--no-as-needed -lgstcodecs-1.0 -lgstcodecparsers-1.0 -Wl,--as-needed \
+		-lgstallocators-1.0 -lgstpbutils-1.0 -lgstvideo-1.0 -lgstbase-1.0 -lgstreamer-1.0 -lgudev-1.0 -lgobject-2.0 -lglib-2.0
+}
+(build_codecs_plugin)
+
 PKG=$WORK/pkg
 rm -rf "$PKG"
 install -Dm755 "$WORK/target/aarch64-unknown-linux-gnu/release/cloudkey-media" "$PKG/usr/bin/cloudkey-media"
@@ -85,7 +118,8 @@ install -Dm644 "$SRC/data/cloudkey-media@.service" "$PKG/usr/lib/systemd/system/
 aarch64-linux-gnu-gcc -shared -fPIC -s -O2 -Wall -Werror -o "$WORK/browser-keys.so" "$SRC/browser/keys.c"
 install -Dm644 "$WORK/browser-keys.so" "$PKG/usr/lib/cloudkey-media/browser-keys.so"
 install -Dm644 "$WORK/libgstvideo4linux2.so" "$PKG/usr/lib/cloudkey-media/gstreamer-1.0/libgstvideo4linux2.so"
-install -Dm644 -t "$PKG/usr/share/doc/cloudkey-media" "$SRC"/patches/gstreamer/*.patch
+install -Dm644 "$WORK/libgstv4l2codecs.so" "$PKG/usr/lib/cloudkey-media/gstreamer-1.0/libgstv4l2codecs.so"
+install -Dm644 -t "$PKG/usr/share/doc/cloudkey-media" "$SRC"/patches/gstreamer/*.patch "$SRC"/patches/gstreamer-bad/*.patch
 install -Dm644 "$SRC/README.md" "$PKG/usr/share/doc/cloudkey-media/README.md"
 install -Dm644 "$SRC/LICENSE" "$PKG/usr/share/doc/cloudkey-media/copyright"
 mkdir -p "$PKG/DEBIAN"

@@ -8,13 +8,19 @@ console, without a desktop, a browser or Android.
 
 ## Installation
 
-On Debian 13 (arm64), with the package built as described below:
+On Debian 13 (arm64), with the bundle built as described below:
 
 ```sh
-sudo apt install ./cloudkey-media_0.1.20_arm64.deb
+tar -xf cloudkey-media-0.1.28-arm64.tar
+sudo sh cloudkey-media-0.1.28/install.sh
 ```
 
-Then start it on the TV, with your user name after the `@`. This also works over SSH:
+This installs the package, ffmpeg and mpv with hardware decoding, the browser for YouTube (`--no-youtube` leaves it
+out), and starts the TV interface now and at every boot. It runs as the user who called `sudo`; another one can be
+given at the end. The video decoder itself is part of the kernel of the box.
+
+To install only the package: `sudo apt install ./cloudkey-media_0.1.28_arm64.deb`. Then start it on the TV, with your
+user name after the `@`. This also works over SSH:
 
 ```sh
 sudo systemctl start cloudkey-media@NAME
@@ -44,11 +50,15 @@ While watching TV:
 | Enter (or Tab, Menu) | channel list, sorted by the groups of the playlist |
 | in the list: arrow keys, Enter, Esc | choose a group and a channel, watch it, close the list |
 | F9, F10, F8 | volume down, up, mute; also in the radio and YouTube |
+| Space | pause |
 | Esc, Home, `q` | back to the home screen |
 
 Enter on the TV and radio cards opens all channels by groups, Enter there starts one.
 
 The gear in the corner of the home screen opens the settings; so does Tab or the Menu key.
+
+On boxes with separate sound cards for HDMI and the audio jack (AUX), such as the X88 Pro 13, the settings also choose
+where the sound goes: HDMI, AUX or both. The choice is kept in `/etc/cloudkey/audio`.
 
 An infrared remote control works as well: OK is Enter, Back is Esc, Menu opens the channel list. The remote of the
 X96 Max, which many boxes share, is known; others are taught in the settings, several can be used at once. The
@@ -59,6 +69,9 @@ The start of a channel name is enough. If a stream does not open, the next one o
 
 Requirements: `curl`, and mpv from the `cloudkey-media-arm64.tar.gz` package of the
 [X96H project](https://github.com/RayTrunk/cloudkey-linux-x96H) (hardware decoding) or any other mpv in `PATH`.
+
+With a Mali-400 or Mali-450 GPU, the home screen and YouTube are shown in 720p, as these are too slow for more. Live TV
+keeps the resolution of the TV.
 
 ## YouTube
 
@@ -122,6 +135,8 @@ cargo run --example snapshot -- DIRECTORY   # pictures of the home screen
 ```
 
 The Debian package for arm64 is built on a Debian 13 PC with `tools/build-deb.sh WORK_DIR`.
+`tools/build-bundle.sh WORK_DIR MEDIA_ARCHIVE` packs it with `cloudkey-media-arm64.tar.gz` of the X96H project and
+`tools/install.sh` into one file.
 
 `--no-default-features` builds the command line only, without Slint.
 
@@ -129,5 +144,5 @@ The Debian package for arm64 is built on a Debian 13 PC with `tools/build-deb.sh
 
 The source code is under the MIT license, see [LICENSE](LICENSE). The home screen uses [Slint](https://slint.dev/)
 under the GPLv3, so binaries that contain it are covered by the GPLv3. The Debian package also
-contains the V4L2 plugin of [GStreamer](https://gstreamer.freedesktop.org/) (LGPL 2.0 or later) with the changes in
-[patches/gstreamer](patches/gstreamer), which keep YouTube from freezing.
+contains two V4L2 plugins of [GStreamer](https://gstreamer.freedesktop.org/) (LGPL 2.0 or later) with the changes in
+[patches](patches), which keep YouTube from freezing and from showing a green strip.

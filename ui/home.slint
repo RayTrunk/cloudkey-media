@@ -375,7 +375,7 @@ export component Home inherits Window {
         background: #070b1fd0;
         Rectangle {
             width: 1040 * u;
-            height: (article-title == "" ? 620 : 680) * u;
+            height: (article-title == "" && panel-rows.length < 5 ? 620 : 680) * u;
             border-radius: 28 * u;
             background: light;
             Text {

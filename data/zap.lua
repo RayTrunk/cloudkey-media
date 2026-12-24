@@ -368,6 +368,7 @@ bind({ "ENTER", "KP_ENTER" }, open_list, choose)
 bind({ "TAB", "MENU" }, open_list, close)
 bind({ "ESC", "BS" }, leave, close)
 bind({ "HOME", "q" }, leave, leave)
+bind({ "SPACE", "PLAYPAUSE" }, function() mp.command("cycle pause") end, nothing)
 bind({ "F8", "F9", "F10" }, volume, volume)
 
 if log then

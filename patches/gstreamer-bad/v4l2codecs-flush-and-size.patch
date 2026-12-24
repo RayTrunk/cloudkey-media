@@ -1,0 +1,265 @@
+GStreamer: v4l2codecs: negotiate again after a flush, leave out padding rows
+
+If a flush arrives while the H.264 decoder negotiates, this fails. The base class then drops the SPS and
+the decoder never plays anything ("subclass does not want to start picture"). YouTube does this at the
+start of a video. Now the negotiation is repeated with the next picture.
+
+The video meta had the size of the buffer. Rockchip rounds the height of VP9 up to 64 rows, H.264 to 16, and
+the browser showed the empty rows as a green strip below the picture. Now the meta has the visible size.
+
+--- a/sys/v4l2codecs/gstv4l2codech264dec.c
++++ b/sys/v4l2codecs/gstv4l2codech264dec.c
+@@ -114,6 +114,7 @@
+   gboolean interlaced;
+   gboolean need_sequence;
+   gboolean copy_frames;
++  gboolean need_negotiation;
+   gboolean scaling_matrix_present;
+ 
+   struct v4l2_ctrl_h264_sps sps;
+@@ -506,6 +507,8 @@
+ 
+   self->src_pool =
+       gst_v4l2_codec_pool_new (self->src_allocator, &self->vinfo_drm);
++  gst_v4l2_codec_pool_set_visible_size (self->src_pool, self->display_width,
++      self->display_height);
+ 
+ no_internal_changes:
+   /* Our buffer pool is internal, we will let the base class create a video
+@@ -899,6 +902,45 @@
+   }
+ }
+ 
++/* Negotiation fails when a seek flushes the pads meanwhile. The base class would
++ * drop the SPS and never negotiate again, so it is repeated with the next
++ * picture. */
++static gboolean
++gst_v4l2_codec_h264_dec_ensure_negotiated (GstV4l2CodecH264Dec * self)
++{
++  if (!self->need_negotiation)
++    return TRUE;
++
++  if (!gst_video_decoder_negotiate (GST_VIDEO_DECODER (self)))
++    return FALSE;
++
++  self->need_negotiation = FALSE;
++
++  /* Check if we can zero-copy buffers */
++  if (!self->has_videometa) {
++    GstVideoInfo ref_vinfo;
++    gint i;
++
++    gst_video_info_set_format (&ref_vinfo,
++        GST_VIDEO_INFO_FORMAT (&self->vinfo_drm.vinfo), self->display_width,
++        self->display_height);
++
++    for (i = 0; i < GST_VIDEO_INFO_N_PLANES (&self->vinfo_drm.vinfo); i++) {
++      if (self->vinfo_drm.vinfo.stride[i] != ref_vinfo.stride[i] ||
++          self->vinfo_drm.vinfo.offset[i] != ref_vinfo.offset[i]) {
++        GST_WARNING_OBJECT (self,
++            "GstVideoMeta support required, copying frames.");
++        self->copy_frames = TRUE;
++        break;
++      }
++    }
++  } else {
++    self->copy_frames = FALSE;
++  }
++
++  return TRUE;
++}
++
+ static GstFlowReturn
+ gst_v4l2_codec_h264_dec_new_sequence (GstH264Decoder * decoder,
+     const GstH264SPS * sps, gint max_dpb_size)
+@@ -962,32 +1004,10 @@
+ 
+   if (negotiation_needed) {
+     gst_v4l2_codec_h264_dec_streamoff (self);
+-    if (!gst_video_decoder_negotiate (GST_VIDEO_DECODER (self))) {
+-      GST_ERROR_OBJECT (self, "Failed to negotiate with downstream");
+-      return GST_FLOW_NOT_NEGOTIATED;
+-    }
+-  }
+-
+-  /* Check if we can zero-copy buffers */
+-  if (!self->has_videometa) {
+-    GstVideoInfo ref_vinfo;
+-    gint i;
+-
+-    gst_video_info_set_format (&ref_vinfo,
+-        GST_VIDEO_INFO_FORMAT (&self->vinfo_drm.vinfo), self->display_width,
+-        self->display_height);
+-
+-    for (i = 0; i < GST_VIDEO_INFO_N_PLANES (&self->vinfo_drm.vinfo); i++) {
+-      if (self->vinfo_drm.vinfo.stride[i] != ref_vinfo.stride[i] ||
+-          self->vinfo_drm.vinfo.offset[i] != ref_vinfo.offset[i]) {
+-        GST_WARNING_OBJECT (self,
+-            "GstVideoMeta support required, copying frames.");
+-        self->copy_frames = TRUE;
+-        break;
+-      }
+-    }
+-  } else {
+-    self->copy_frames = FALSE;
++    self->need_negotiation = TRUE;
++    if (!gst_v4l2_codec_h264_dec_ensure_negotiated (self))
++      GST_WARNING_OBJECT (self,
++          "Failed to negotiate with downstream, trying again later");
+   }
+ 
+   return GST_FLOW_OK;
+@@ -1027,7 +1047,13 @@
+ {
+   GstV4l2CodecH264Dec *self = GST_V4L2_CODEC_H264_DEC (decoder);
+ 
+-  /* FIXME base class should not call us if negotiation failed */
++  if (!gst_v4l2_codec_h264_dec_ensure_negotiated (self)) {
++    if (GST_PAD_IS_FLUSHING (GST_VIDEO_DECODER_SRC_PAD (self)))
++      return GST_FLOW_FLUSHING;
++    GST_ERROR_OBJECT (self, "Failed to negotiate with downstream");
++    return GST_FLOW_NOT_NEGOTIATED;
++  }
++
+   if (!self->sink_allocator)
+     return GST_FLOW_NOT_NEGOTIATED;
+ 
+@@ -1064,6 +1090,7 @@
+   GstVideoFrame src_frame;
+   GstVideoFrame dest_frame;
+   GstVideoInfo dest_vinfo;
++  GstVideoInfo src_vinfo;
+   GstBuffer *buffer;
+ 
+   gst_video_info_set_format (&dest_vinfo,
+@@ -1074,7 +1101,10 @@
+   if (!buffer)
+     goto fail;
+ 
+-  if (!gst_video_frame_map (&src_frame, &self->vinfo_drm.vinfo,
++  src_vinfo = self->vinfo_drm.vinfo;
++  GST_VIDEO_INFO_WIDTH (&src_vinfo) = self->display_width;
++  GST_VIDEO_INFO_HEIGHT (&src_vinfo) = self->display_height;
++  if (!gst_video_frame_map (&src_frame, &src_vinfo,
+           codec_frame->output_buffer, GST_MAP_READ))
+     goto fail;
+ 
+@@ -1467,7 +1497,8 @@
+ 
+   GST_DEBUG_OBJECT (self, "Flushing decoder state.");
+ 
+-  gst_v4l2_decoder_flush (self->decoder);
++  if (self->streaming)
++    gst_v4l2_decoder_flush (self->decoder);
+   gst_v4l2_codec_h264_dec_set_flushing (self, FALSE);
+ 
+   return GST_VIDEO_DECODER_CLASS (parent_class)->flush (decoder);
+--- a/sys/v4l2codecs/gstv4l2codecpool.c
++++ b/sys/v4l2codecs/gstv4l2codecpool.c
+@@ -30,6 +30,8 @@
+   GstV4l2CodecAllocator *allocator;
+   /* Used to set GstVideoMeta */
+   GstVideoInfoDmaDrm *vinfo_drm;
++  /* Size without the padding added by the driver, 0 if it is not known */
++  guint width, height;
+ };
+ 
+ G_DEFINE_TYPE (GstV4l2CodecPool, gst_v4l2_codec_pool, GST_TYPE_BUFFER_POOL);
+@@ -89,6 +91,10 @@
+   vmeta->format = GST_VIDEO_INFO_FORMAT (&self->vinfo_drm->vinfo);
+   vmeta->width = GST_VIDEO_INFO_WIDTH (&self->vinfo_drm->vinfo);
+   vmeta->height = GST_VIDEO_INFO_HEIGHT (&self->vinfo_drm->vinfo);
++  if (self->width && self->height) {
++    vmeta->width = MIN (vmeta->width, self->width);
++    vmeta->height = MIN (vmeta->height, self->height);
++  }
+   vmeta->n_planes = gst_v4l2_format_get_n_planes (self->vinfo_drm);
+   memcpy (vmeta->offset, self->vinfo_drm->vinfo.offset, sizeof (vmeta->offset));
+   memcpy (vmeta->stride, self->vinfo_drm->vinfo.stride, sizeof (vmeta->stride));
+@@ -173,6 +179,14 @@
+   return pool;
+ }
+ 
++void
++gst_v4l2_codec_pool_set_visible_size (GstV4l2CodecPool * pool, guint width,
++    guint height)
++{
++  pool->width = width;
++  pool->height = height;
++}
++
+ guint32
+ gst_v4l2_codec_buffer_get_index (GstBuffer * buffer)
+ {
+--- a/sys/v4l2codecs/gstv4l2codecpool.h
++++ b/sys/v4l2codecs/gstv4l2codecpool.h
+@@ -31,4 +31,7 @@
+ GstV4l2CodecPool *gst_v4l2_codec_pool_new  (GstV4l2CodecAllocator *allocator,
+                                             const GstVideoInfoDmaDrm * vinfo_drm);
+ 
++void              gst_v4l2_codec_pool_set_visible_size (GstV4l2CodecPool * pool,
++                                                         guint width, guint height);
++
+ guint32           gst_v4l2_codec_buffer_get_index (GstBuffer * buffer);
+--- a/sys/v4l2codecs/gstv4l2codecvp8dec.c
++++ b/sys/v4l2codecs/gstv4l2codecvp8dec.c
+@@ -387,6 +387,8 @@
+ 
+   self->src_pool =
+       gst_v4l2_codec_pool_new (self->src_allocator, &self->vinfo_drm);
++  gst_v4l2_codec_pool_set_visible_size (self->src_pool, self->width,
++      self->height);
+ 
+ no_internal_changes:
+   /* Our buffer pool is internal, we will let the base class create a video
+@@ -747,6 +749,7 @@
+   GstVideoFrame src_frame;
+   GstVideoFrame dest_frame;
+   GstVideoInfo dest_vinfo;
++  GstVideoInfo src_vinfo;
+   GstBuffer *buffer;
+ 
+   gst_video_info_set_format (&dest_vinfo,
+@@ -757,7 +760,10 @@
+   if (!buffer)
+     goto fail;
+ 
+-  if (!gst_video_frame_map (&src_frame, &self->vinfo_drm.vinfo,
++  src_vinfo = self->vinfo_drm.vinfo;
++  GST_VIDEO_INFO_WIDTH (&src_vinfo) = self->width;
++  GST_VIDEO_INFO_HEIGHT (&src_vinfo) = self->height;
++  if (!gst_video_frame_map (&src_frame, &src_vinfo,
+           codec_frame->output_buffer, GST_MAP_READ))
+     goto fail;
+ 
+--- a/sys/v4l2codecs/gstv4l2codecvp9dec.c
++++ b/sys/v4l2codecs/gstv4l2codecvp9dec.c
+@@ -657,6 +657,8 @@
+ 
+   self->src_pool =
+       gst_v4l2_codec_pool_new (self->src_allocator, &self->vinfo_drm);
++  gst_v4l2_codec_pool_set_visible_size (self->src_pool, self->width,
++      self->height);
+ 
+   /* Our buffer pool is internal, we will let the base class create a video
+    * pool, and use it if we are running out of buffers or if downstream does
+@@ -968,6 +970,7 @@
+   GstVideoFrame src_frame;
+   GstVideoFrame dest_frame;
+   GstVideoInfo dest_vinfo;
++  GstVideoInfo src_vinfo;
+   GstBuffer *buffer;
+ 
+   gst_video_info_set_format (&dest_vinfo,
+@@ -978,7 +981,10 @@
+   if (!buffer)
+     goto fail;
+ 
+-  if (!gst_video_frame_map (&src_frame, &self->vinfo_drm.vinfo,
++  src_vinfo = self->vinfo_drm.vinfo;
++  GST_VIDEO_INFO_WIDTH (&src_vinfo) = self->width;
++  GST_VIDEO_INFO_HEIGHT (&src_vinfo) = self->height;
++  if (!gst_video_frame_map (&src_frame, &src_vinfo,
+           codec_frame->output_buffer, GST_MAP_READ))
+     goto fail;
+ 

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use cloudkey_media::home::{Home, Now, Panel, State, render};
 use cloudkey_media::news::Article;
 use cloudkey_media::remote::Learner;
+use cloudkey_media::volume::Output;
 use cloudkey_media::{catalog, weather};
 use slint::{ComponentHandle, PhysicalSize, Timer, TimerMode};
 
@@ -96,6 +97,16 @@ fn main() {
             ),
         ),
         ("settings", with(Panel::Settings(0), true)),
+        ("settings-sound", {
+            let (mut state, now) = with(Panel::Settings(1), true);
+            state.sound = Some(Output::Both);
+            (state, now)
+        }),
+        ("sound", {
+            let (mut state, now) = with(Panel::Sound(2), true);
+            state.sound = Some(Output::Both);
+            (state, now)
+        }),
         (
             "learning",
             with(Panel::Learning(Learner::new(Instant::now()), None), true),
