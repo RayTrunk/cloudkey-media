@@ -8,7 +8,18 @@ console, without a desktop, a browser or Android.
 
 ## Installation
 
-On Debian 13 (arm64), with the bundle built as described below:
+On Debian 13 (arm64), from our [package repository](https://github.com/RayTrunk/cloudkey-apt), which also brings updates:
+
+```sh
+curl -fLO https://raytrunk.github.io/cloudkey-apt/cloudkey-archive-keyring.deb   # not needed if the box knows it
+sudo apt install ./cloudkey-archive-keyring.deb
+sudo apt update
+sudo apt install cloudkey-media cloudkey-mpv
+```
+
+For YouTube, add the packages listed under [YouTube](#youtube). Then start it as shown below.
+
+Without the repository, with the bundle built as described under [Building](#building):
 
 ```sh
 tar -xf cloudkey-media-0.1.30-arm64.tar
@@ -60,15 +71,14 @@ The gear in the corner of the home screen opens the settings; so does Tab or the
 On boxes with separate sound cards for HDMI and the audio jack (AUX), such as the X88 Pro 13, the settings also choose
 where the sound goes: HDMI, AUX or both. The choice is kept in `/etc/cloudkey/audio`.
 
-An infrared remote control works as well: OK is Enter, Back is Esc, Menu opens the channel list. The remote of the
+An infrared remote control works as well, on all three boxes: OK is Enter, Back is Esc, Menu opens the channel list. The remote of the
 X96 Max, which many boxes share, is known; others are taught in the settings, several can be used at once. The
 protocols NEC, RC-5, RC-6, JVC, Sony, Sanyo and Sharp are supported. The learned codes are in
 `~/.config/cloudkey-media-remote.conf`.
 
 The start of a channel name is enough. If a stream does not open, the next one of the same channel is tried.
 
-Requirements: `curl`, and mpv from the `cloudkey-media-arm64.tar.gz` package of the
-[X96H project](https://github.com/RayTrunk/cloudkey-linux-x96H) (hardware decoding) or any other mpv in `PATH`.
+Requirements: `curl`, and mpv from the package `cloudkey-mpv` (hardware decoding) or any other mpv in `PATH`.
 
 With a Mali-400 or Mali-450 GPU, the home screen and YouTube are shown in 720p, as these are too slow for more. Live TV
 keeps the resolution of the TV.
