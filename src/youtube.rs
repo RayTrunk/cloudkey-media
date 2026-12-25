@@ -152,7 +152,11 @@ fn has_video_decoder(devices: &Path) -> bool {
 }
 
 fn is_decoder(name: &str) -> bool {
-    name.contains("decoder") || name.contains("vdec") || name.ends_with("-dec") || name == "cedrus"
+    // The last one is the driver of the Amlogic S4.
+    name.contains("decoder")
+        || name.contains("vdec")
+        || name.ends_with("-dec")
+        || ["cedrus", "aml_dev_drv"].contains(&name)
 }
 
 fn h264_only() -> String {

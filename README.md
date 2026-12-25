@@ -115,7 +115,7 @@ The card opens the TV version of YouTube in the browser Cog; the Home key leads 
 sudo apt install --no-install-recommends cog gstreamer1.0-{alsa,gl,plugins-bad,plugins-good}
 ```
 
-Boxes without a hardware video decoder, such as the X88 PRO (S905W2), also need `gstreamer1.0-libav`. The video is then
+Boxes without a working hardware video decoder also need `gstreamer1.0-libav`. The video is then
 decoded by all CPUs and limited to 720p.
 
 YouTube makes this version for TVs and may stop showing it in Cog at any time.

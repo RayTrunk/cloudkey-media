@@ -197,9 +197,11 @@ fn stream_list(channels: &[Channel]) -> String {
     list
 }
 
-/// The bundled mpv.conf is made for the Allwinner H618; Amlogic boxes have a stateful decoder.
+/// The bundled mpv.conf is made for stateless decoders, as on Allwinner, Rockchip and the Amlogic S4;
+/// the older Amlogic chips have a stateful one.
 fn hwdec_for(compatible: &str) -> Option<&'static str> {
-    compatible.contains("amlogic,").then_some("v4l2m2m-copy")
+    let stateful = compatible.contains("amlogic,") && !compatible.contains("amlogic,s4\0");
+    stateful.then_some("v4l2m2m-copy")
 }
 
 /// The bundled mpv.conf puts video directly on an overlay plane of the display.
@@ -210,11 +212,12 @@ fn planes_for(compatible: &str) -> &'static [&'static str] {
             "--drm-draw-plane=overlay",
             "--drm-drmprime-video-plane=primary",
         ]
-    } else if ["allwinner,sun50i-h616", "allwinner,sun50i-h618"]
+    } else if ["allwinner,sun50i-h616", "allwinner,sun50i-h618", "amlogic,s4\0"]
         .iter()
         .any(|soc| compatible.contains(soc))
     {
-        // The driver of this display (DE33) has no video formats, so the GPU draws the picture.
+        // The driver of the display DE33 has no video formats, and the video plane of the S4 stays
+        // green, so the GPU draws the picture.
         &["--gpu-hwdec-interop=v4l2request"]
     } else {
         &[]
@@ -293,6 +296,7 @@ mod tests {
     fn decoder_depends_on_the_board() {
         assert_eq!(hwdec_for("vendor,box\0amlogic,sm1\0"), Some("v4l2m2m-copy"));
         assert_eq!(hwdec_for("vendor,box\0allwinner,sun50i-h618\0"), None);
+        assert_eq!(hwdec_for("vendor,box\0amlogic,s905w2\0amlogic,s4\0"), None);
         assert!(planes_for("vendor,box\0amlogic,sm1\0").is_empty());
         assert_eq!(
             planes_for("vendor,box\0allwinner,sun50i-h618\0"),
