@@ -119,6 +119,8 @@ install -Dm755 "$WORK/target/aarch64-unknown-linux-gnu/release/cloudkey-media" "
 install -Dm644 "$SRC/data/cloudkey-media@.service" "$PKG/usr/lib/systemd/system/cloudkey-media@.service"
 aarch64-linux-gnu-gcc -shared -fPIC -s -O2 -Wall -Werror -o "$WORK/browser-keys.so" "$SRC/browser/keys.c"
 install -Dm644 "$WORK/browser-keys.so" "$PKG/usr/lib/cloudkey-media/browser-keys.so"
+aarch64-linux-gnu-gcc -shared -fPIC -s -O2 -Wall -Werror -o "$WORK/browser-decoder.so" "$SRC/browser/decoder.c"
+install -Dm644 "$WORK/browser-decoder.so" "$PKG/usr/lib/cloudkey-media/browser-decoder.so"
 install -Dm644 "$WORK/libgstvideo4linux2.so" "$PKG/usr/lib/cloudkey-media/gstreamer-1.0/libgstvideo4linux2.so"
 install -Dm644 "$WORK/libgstv4l2codecs.so" "$PKG/usr/lib/cloudkey-media/gstreamer-1.0/libgstv4l2codecs.so"
 install -Dm644 -t "$PKG/usr/share/doc/cloudkey-media" "$SRC"/patches/gstreamer/*.patch "$SRC"/patches/gstreamer-bad/*.patch
@@ -135,7 +137,7 @@ Section: video
 Priority: optional
 Installed-Size: $(du -sk "$PKG/usr" | cut -f1)
 Depends: libc6 (>= 2.41), libgcc-s1, alsa-utils, curl, ca-certificates, fonts-open-sans, libegl1, libgles2, libegl-mesa0, libgl1-mesa-dri, libfontconfig1, libfreetype6, libgbm1, libinput10, libseat1, libudev1, libxkbcommon0, seatd, xkb-data
-Suggests: cog, gstreamer1.0-alsa, gstreamer1.0-gl, gstreamer1.0-plugins-bad, gstreamer1.0-plugins-good
+Suggests: cog, gstreamer1.0-alsa, gstreamer1.0-gl, gstreamer1.0-libav, gstreamer1.0-plugins-bad, gstreamer1.0-plugins-good
 Recommends: libasound2t64, libass9, libbz2-1.0, libdav1d7, libdisplay-info2, libdrm2, libgnutls30t64, liblua5.2-0, libplacebo349, zlib1g
 Homepage: https://github.com/RayTrunk/cloudkey-media
 Description: TV interface for Linux TV boxes

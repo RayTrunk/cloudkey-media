@@ -1010,12 +1010,30 @@ fn quit() {
     slint::quit_event_loop().expect("called from the event loop");
 }
 
+/// The home screen is shown before the network is up. A download at that time would fail, and the next
+/// one follows only much later.
+fn wait_for_network() {
+    for _ in 0..80 {
+        match std::fs::read_to_string("/proc/net/route") {
+            Ok(routes) if !has_default_route(&routes) => thread::sleep(Duration::from_millis(250)),
+            _ => return,
+        }
+    }
+}
+
+/// `routes` is the text of `/proc/net/route`: name, destination, gateway and more, in hexadecimal.
+fn has_default_route(routes: &str) -> bool {
+    let mut lines = routes.lines().skip(1).map(str::split_whitespace);
+    lines.any(|mut fields| fields.nth(1) == Some("00000000"))
+}
+
 /// Loads channels, news and weather without holding up the screen.
 fn start_loading(config: Config) -> Receiver<Loaded> {
     let (sender, receiver) = channel();
     if let Some(location) = config.location {
         let sender: Sender<Loaded> = sender.clone();
         thread::spawn(move || {
+            wait_for_network();
             loop {
                 match weather::load(location, &config::cache_dir().join("weather.csv")) {
                     Ok(weather) => {
@@ -1031,6 +1049,7 @@ fn start_loading(config: Config) -> Receiver<Loaded> {
     }
     let news_sender = sender.clone();
     thread::spawn(move || {
+        wait_for_network();
         loop {
             match news::load(&config::cache_dir()) {
                 Ok(articles) => {
@@ -1044,6 +1063,7 @@ fn start_loading(config: Config) -> Receiver<Loaded> {
         }
     });
     thread::spawn(move || {
+        wait_for_network();
         // The receiver is gone if the screen has been left meanwhile.
         let _ = sender.send(Loaded::Tv(catalog::load_tv(&config, true)));
         let _ = sender.send(Loaded::Radio(catalog::load_radio(&config, true)));
@@ -1056,6 +1076,17 @@ mod tests {
     use super::*;
     use crate::language::Language;
     use crate::m3u::Entry;
+
+    #[test]
+    fn finds_the_default_route() {
+        let head = "Iface\tDestination\tGateway \tFlags\n";
+        let local = format!("{head}end0\t0002A8C0\t00000000\t0001\n");
+        assert!(!has_default_route(head));
+        assert!(!has_default_route(&local));
+        assert!(has_default_route(&format!(
+            "{local}end0\t00000000\t0102A8C0\t0003\n"
+        )));
+    }
 
     fn channels(ids: &[&str]) -> Vec<Channel> {
         ids.iter()

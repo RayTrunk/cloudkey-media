@@ -4,7 +4,8 @@ A TV interface for Linux TV boxes, written in Rust. It is meant for boxes such a
 [BuzzTV Essential E2](https://github.com/RayTrunk/cloudkey-linux-buzztvEssentialE2) and runs directly on the
 console, without a desktop, a browser or Android.
 
-**Status:** early. Live TV and YouTube are tested on the BuzzTV Essential E2, the X88 Pro 13 and the X96H.
+**Status:** early. Live TV and YouTube are tested on the BuzzTV Essential E2, the X88 Pro 13, the
+X88 PRO (S905W2) and the X96H.
 
 ![Home screen with clock, weather and the cards for live TV, YouTube, radio, news and weather](docs/images/home.png)
 
@@ -41,15 +42,15 @@ For YouTube, add the packages listed under [YouTube](#youtube). Then start it as
 Without the repository, with the bundle built as described under [Building](#building):
 
 ```sh
-tar -xf cloudkey-media-0.1.31-arm64.tar
-sudo sh cloudkey-media-0.1.31/install.sh
+tar -xf cloudkey-media-0.1.32-arm64.tar
+sudo sh cloudkey-media-0.1.32/install.sh
 ```
 
 This installs the package, ffmpeg and mpv with hardware decoding, the browser for YouTube (`--no-youtube` leaves it
 out), and starts the TV interface now and at every boot. It runs as the user who called `sudo`; another one can be
 given at the end. The video decoder itself is part of the kernel of the box.
 
-To install only the package: `sudo apt install ./cloudkey-media_0.1.31_arm64.deb`. Then start it on the TV, with your
+To install only the package: `sudo apt install ./cloudkey-media_0.1.32_arm64.deb`. Then start it on the TV, with your
 user name after the `@`. This also works over SSH:
 
 ```sh
@@ -113,6 +114,9 @@ The card opens the TV version of YouTube in the browser Cog; the Home key leads 
 ```sh
 sudo apt install --no-install-recommends cog gstreamer1.0-{alsa,gl,plugins-bad,plugins-good}
 ```
+
+Boxes without a hardware video decoder, such as the X88 PRO (S905W2), also need `gstreamer1.0-libav`. The video is then
+decoded by all CPUs and limited to 720p.
 
 YouTube makes this version for TVs and may stop showing it in Cog at any time.
 Messages are in `~/.cache/cloudkey-media/youtube.log`.

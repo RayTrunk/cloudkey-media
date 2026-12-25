@@ -2,8 +2,8 @@
 #   systemctl start cloudkey-media@NAME
 [Unit]
 Description=TV interface for %i
-Wants=seatd.service network-online.target
-After=seatd.service network-online.target systemd-user-sessions.service sound.target
+Wants=seatd.service
+After=seatd.service systemd-user-sessions.service sound.target
 
 [Service]
 User=%i

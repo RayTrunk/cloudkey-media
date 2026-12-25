@@ -2,6 +2,7 @@
 
 use std::fs::{self, DirBuilder, File};
 use std::io;
+use std::path::Path;
 use std::process::Command;
 use std::thread;
 use std::time::Duration;
@@ -18,11 +19,13 @@ const ADDRESS: &str = "https://www.youtube.com/tv";
 const PLUGINS: &str = "/usr/lib/cloudkey-media/gstreamer-1.0";
 /// Keeps the volume keys from the page, see `browser/keys.c`.
 const KEY_FILTER: &str = "/usr/lib/cloudkey-media/browser-keys.so";
+/// Makes the decoder of FFmpeg fast enough for boxes without a hardware decoder, see `browser/decoder.c`.
+const SOFTWARE_DECODER: &str = "/usr/lib/cloudkey-media/browser-decoder.so";
 /// Without these decoders YouTube sends H.264. The hardware decoder of the Amlogic boxes shows
 /// errors in VP9, that of the RK3528 a green strip below the picture, because it adds up to 63 rows,
 /// and the processor is too slow for VP9 and AV1. GStreamer calls decoders `v4l2sl` that need no
 /// firmware, as on Rockchip and Allwinner.
-const OTHER_DECODERS: [&str; 16] = [
+const OTHER_DECODERS: [&str; 22] = [
     "v4l2vp9dec",
     "v4l2slvp9dec",
     "vp9dec",
@@ -40,6 +43,13 @@ const OTHER_DECODERS: [&str; 16] = [
     "v4l2slvp8alphadecodebin",
     "vp8alphadecodebin",
     "libde265dec",
+    // Those of the package gstreamer1.0-libav.
+    "avdec_vp8",
+    "avdec_vp9",
+    "avdec_av1",
+    "avdec_h265",
+    "avdec_libdav1d",
+    "avdec_libaom_av1",
 ];
 
 /// Shows YouTube until it is closed or the Home key is pressed.
@@ -64,6 +74,10 @@ pub fn run() -> Result<(), String> {
     if let Some(mode) = screen::small_mode() {
         browser.env("COG_PLATFORM_DRM_VIDEO_MODE", mode);
     }
+    let software = !has_video_decoder(Path::new("/sys/class/video4linux"));
+    if software {
+        browser.envs(SOFTWARE_SETTINGS);
+    }
     let mut browser = browser
         .args(["--platform=drm", "--platform-params=renderer=gles"])
         .arg(format!(
@@ -74,7 +88,7 @@ pub fn run() -> Result<(), String> {
         .env("XDG_RUNTIME_DIR", &runtime)
         .env("GST_PLUGIN_FEATURE_RANK", h264_only())
         .env("GST_PLUGIN_PATH", PLUGINS)
-        .env("LD_PRELOAD", KEY_FILTER)
+        .env("LD_PRELOAD", preload(software))
         .env("GST_DEBUG", "2,v4l2videodec:4")
         .env("GST_DEBUG_NO_COLOR", "1")
         .stdout(output.try_clone().map_err(failed)?)
@@ -113,12 +127,40 @@ pub fn run() -> Result<(), String> {
     result
 }
 
+/// Without a hardware decoder: all four CPUs, pictures in normal memory, at most 720p.
+const SOFTWARE_SETTINGS: [(&str, &str); 3] = [
+    ("CK_THREADS", "4"),
+    ("CK_DIRECT", "0"),
+    ("WEBKIT_GST_MAX_AVC1_RESOLUTION", "720P"),
+];
+
+fn preload(software: bool) -> String {
+    match software {
+        true => format!("{SOFTWARE_DECODER}:{KEY_FILTER}"),
+        false => KEY_FILTER.into(),
+    }
+}
+
+/// Whether one of the V4L2 devices is a video decoder, not a camera or a scaler.
+fn has_video_decoder(devices: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(devices) else {
+        return false;
+    };
+    entries
+        .filter_map(|entry| fs::read_to_string(entry.ok()?.path().join("name")).ok())
+        .any(|name| is_decoder(name.trim()))
+}
+
+fn is_decoder(name: &str) -> bool {
+    name.contains("decoder") || name.contains("vdec") || name.ends_with("-dec") || name == "cedrus"
+}
+
 fn h264_only() -> String {
     OTHER_DECODERS.map(|name| format!("{name}:NONE")).join(",")
 }
 
 /// Cog keeps sockets there, which must not be accessible for others.
-fn make_private(directory: &std::path::Path) -> io::Result<()> {
+fn make_private(directory: &Path) -> io::Result<()> {
     if directory.is_dir() {
         fs::remove_dir_all(directory)?;
     }
@@ -127,4 +169,44 @@ fn make_private(directory: &std::path::Path) -> io::Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
     builder.create(directory)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn knows_video_decoders() {
+        for name in [
+            "meson-video-decoder",
+            "rkvdec",
+            "cedrus",
+            "rockchip,rk3568-vpu-dec",
+        ] {
+            assert!(is_decoder(name), "{name}");
+        }
+        for name in [
+            "HD Webcam",
+            "ge2d",
+            "rockchip-rga",
+            "rockchip,rk3568-vepu-enc",
+            "sun8i-di",
+        ] {
+            assert!(!is_decoder(name), "{name}");
+        }
+        assert!(!has_video_decoder(Path::new("/does/not/exist")));
+    }
+
+    #[test]
+    fn only_h264_is_offered() {
+        let ranks = h264_only();
+        assert!(ranks.contains("avdec_vp9:NONE") && ranks.contains("v4l2vp9dec:NONE"));
+        assert!(!ranks.contains("h264"));
+    }
+
+    #[test]
+    fn software_decoder_is_loaded_only_when_needed() {
+        assert_eq!(preload(false), KEY_FILTER);
+        assert_eq!(preload(true), format!("{SOFTWARE_DECODER}:{KEY_FILTER}"));
+    }
 }
