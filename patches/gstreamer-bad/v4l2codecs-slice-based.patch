@@ -1,0 +1,91 @@
+GStreamer: v4l2codecs: fix the H.264 decoder of Allwinner boxes (cedrus) in the browser
+
+Cedrus wants the reference lists of every slice, unlike Rockchip. If a reference was missing, the lists had
+a hole and the plugin crashed there. This happened in YouTube at a seek, because pictures of the old
+position still arrived after the flush. They also showed errors, so the decoder now waits for a sync point.
+
+The rows of 240p and 480p were not a multiple of 64 bytes long. The Mali-G31 rejects such buffers ("rejecting
+image due to unsupported offset or stride alignment"), and in 240p the decoder wrote wrong colors. Now it is
+asked for wider rows. Compared with a software decoder, the pictures are the same in 240p to 720p.
+
+--- a/sys/v4l2codecs/gstv4l2codech264dec.c
++++ b/sys/v4l2codecs/gstv4l2codech264dec.c
+@@ -81,6 +81,14 @@
+ static GstStaticCaps static_src_caps = GST_STATIC_CAPS (SRC_CAPS);
+ static GstStaticCaps static_src_caps_no_drm = GST_STATIC_CAPS (SRC_CAPS_NO_DRM);
+ 
++/* Only NV12, see gst_v4l2_codec_h264_dec_negotiate() */
++static GstStaticCaps static_src_caps_nv12 =
++GST_STATIC_CAPS (GST_VIDEO_CAPS_MAKE_WITH_FEATURES
++    (GST_CAPS_FEATURE_MEMORY_DMABUF, "DMA_DRM") ", drm-format = (string) NV12; "
++    GST_VIDEO_CAPS_MAKE ("NV12"));
++static GstStaticCaps static_src_caps_nv12_no_drm =
++GST_STATIC_CAPS (GST_VIDEO_CAPS_MAKE ("NV12"));
++
+ typedef struct _GstV4l2CodecH264Dec GstV4l2CodecH264Dec;
+ typedef struct _GstV4l2CodecH264DecClass GstV4l2CodecH264DecClass;
+ 
+@@ -354,6 +362,8 @@
+   /* *INDENT-ON* */
+   GstCaps *peer_caps, *filter, *caps;
+   GstStaticCaps *static_filter;
++  gint width = self->coded_width;
++  gboolean only_nv12 = FALSE;
+ 
+   /* Ignore downstream renegotiation request. */
+   if (self->streaming)
+@@ -363,8 +373,17 @@
+ 
+   gst_v4l2_codec_h264_dec_reset_allocation (self);
+ 
++  /* Mali GPUs only import planes with rows of a multiple of 64 bytes, but the
++   * slice based decoder (cedrus) aligns the width to 16. With 432 bytes (240p) it
++   * even writes wrong colors. The size of the picture itself comes from the SPS.
++   * This does not work with the tiled format. */
++  if (is_slice_based (self) && GST_ROUND_UP_16 (width) % 64 != 0) {
++    width = GST_ROUND_UP_64 (width);
++    only_nv12 = TRUE;
++  }
++
+   if (!gst_v4l2_decoder_set_sink_fmt (self->decoder, V4L2_PIX_FMT_H264_SLICE,
+-          self->coded_width, self->coded_height, get_pixel_bitdepth (self))) {
++          width, self->coded_height, get_pixel_bitdepth (self))) {
+     GST_ELEMENT_ERROR (self, CORE, NEGOTIATION,
+         ("Failed to configure H264 decoder"),
+         ("gst_v4l2_decoder_set_sink_fmt() failed: %s", g_strerror (errno)));
+@@ -381,8 +400,12 @@
+ 
+   /* If the peer has ANY caps only advertise system memory caps */
+   peer_caps = gst_pad_peer_query_caps (decoder->srcpad, NULL);
+-  static_filter =
+-      gst_caps_is_any (peer_caps) ? &static_src_caps_no_drm : &static_src_caps;
++  if (only_nv12)
++    static_filter = gst_caps_is_any (peer_caps) ?
++        &static_src_caps_nv12_no_drm : &static_src_caps_nv12;
++  else
++    static_filter = gst_caps_is_any (peer_caps) ?
++        &static_src_caps_no_drm : &static_src_caps;
+   gst_caps_unref (peer_caps);
+ 
+   filter = gst_v4l2_decoder_enum_src_formats (self->decoder, static_filter);
+@@ -850,6 +873,10 @@
+ static guint
+ _get_v4l2_fields_ref (GstH264Picture * ref_pic, gboolean merge)
+ {
++  /* The list has a hole if a reference is missing, see lookup_dpb_index() */
++  if (!ref_pic)
++    return V4L2_H264_FRAME_REF;
++
+   if (merge && ref_pic->other_field)
+     return V4L2_H264_FRAME_REF;
+ 
+@@ -1570,6 +1597,9 @@
+   self->slice_params = g_array_sized_new (FALSE, TRUE,
+       sizeof (struct v4l2_ctrl_h264_slice_params), 4);
+   g_array_set_size (self->slice_params, 4);
++
++  /* After a seek, pictures may still arrive whose references are gone */
++  gst_video_decoder_set_needs_sync_point (GST_VIDEO_DECODER (self), TRUE);
+ }
+ 
+ static void

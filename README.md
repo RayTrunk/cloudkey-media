@@ -4,22 +4,22 @@ A TV interface for Linux TV boxes, written in Rust. It is meant for boxes such a
 [BuzzTV Essential E2](https://github.com/RayTrunk/cloudkey-linux-buzztvEssentialE2) and runs directly on the
 console, without a desktop, a browser or Android.
 
-**Status:** early, tested on a BuzzTV Essential E2: home screen, live TV, YouTube, infrared remote controls.
+**Status:** early. Live TV and YouTube are tested on the BuzzTV Essential E2, the X88 Pro 13 and the X96H.
 
 ## Installation
 
 On Debian 13 (arm64), with the bundle built as described below:
 
 ```sh
-tar -xf cloudkey-media-0.1.29-arm64.tar
-sudo sh cloudkey-media-0.1.29/install.sh
+tar -xf cloudkey-media-0.1.30-arm64.tar
+sudo sh cloudkey-media-0.1.30/install.sh
 ```
 
 This installs the package, ffmpeg and mpv with hardware decoding, the browser for YouTube (`--no-youtube` leaves it
 out), and starts the TV interface now and at every boot. It runs as the user who called `sudo`; another one can be
 given at the end. The video decoder itself is part of the kernel of the box.
 
-To install only the package: `sudo apt install ./cloudkey-media_0.1.29_arm64.deb`. Then start it on the TV, with your
+To install only the package: `sudo apt install ./cloudkey-media_0.1.30_arm64.deb`. Then start it on the TV, with your
 user name after the `@`. This also works over SSH:
 
 ```sh
@@ -145,4 +145,4 @@ The Debian package for arm64 is built on a Debian 13 PC with `tools/build-deb.sh
 The source code is under the MIT license, see [LICENSE](LICENSE). The home screen uses [Slint](https://slint.dev/)
 under the GPLv3, so binaries that contain it are covered by the GPLv3. The Debian package also
 contains two V4L2 plugins of [GStreamer](https://gstreamer.freedesktop.org/) (LGPL 2.0 or later) with the changes in
-[patches](patches), which keep YouTube from freezing and from showing a green strip.
+[patches](patches), which keep YouTube from freezing, from crashing at a seek and from showing picture errors.
