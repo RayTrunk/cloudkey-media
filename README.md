@@ -6,6 +6,25 @@ console, without a desktop, a browser or Android.
 
 **Status:** early. Live TV and YouTube are tested on the BuzzTV Essential E2, the X88 Pro 13 and the X96H.
 
+![Home screen with clock, weather and the cards for live TV, YouTube, radio, news and weather](docs/images/home.png)
+
+| Channel list | News |
+| --- | --- |
+| ![Channel list with groups](docs/images/channels.png) | ![An article](docs/images/news.png) |
+
+## Set up from your phone
+
+Typing with a remote control is tedious. Instead, choose "Set up from your phone" in the settings, scan the QR code on the
+TV with your phone, and enter the rest there: your place for the weather, channel lists (M3U, by address or as a file
+from the phone) and single TV and radio channels. It needs no app and no account, and also works from a PC.
+
+| On the TV | On the phone |
+| --- | --- |
+| ![QR code and address on the TV](docs/images/setup-tv.png) | <img src="docs/images/setup-phone.png" alt="The page for setting up on the phone" width="300"> |
+
+The box serves the page itself, only while that window is open and only under an address with a random code. It is not
+encrypted, so use it in your own network only.
+
 ## Installation
 
 On Debian 13 (arm64), from our [package repository](https://github.com/RayTrunk/cloudkey-apt), which also brings updates:
@@ -22,15 +41,15 @@ For YouTube, add the packages listed under [YouTube](#youtube). Then start it as
 Without the repository, with the bundle built as described under [Building](#building):
 
 ```sh
-tar -xf cloudkey-media-0.1.30-arm64.tar
-sudo sh cloudkey-media-0.1.30/install.sh
+tar -xf cloudkey-media-0.1.31-arm64.tar
+sudo sh cloudkey-media-0.1.31/install.sh
 ```
 
 This installs the package, ffmpeg and mpv with hardware decoding, the browser for YouTube (`--no-youtube` leaves it
 out), and starts the TV interface now and at every boot. It runs as the user who called `sudo`; another one can be
 given at the end. The video decoder itself is part of the kernel of the box.
 
-To install only the package: `sudo apt install ./cloudkey-media_0.1.30_arm64.deb`. Then start it on the TV, with your
+To install only the package: `sudo apt install ./cloudkey-media_0.1.31_arm64.deb`. Then start it on the TV, with your
 user name after the `@`. This also works over SSH:
 
 ```sh
@@ -67,6 +86,10 @@ While watching TV:
 Enter on the TV and radio cards opens all channels by groups, Enter there starts one.
 
 The gear in the corner of the home screen opens the settings; so does Tab or the Menu key.
+
+The interface is in English or German, to be switched in the settings under "Sprache / Language".
+
+![The settings](docs/images/settings.png)
 
 On boxes with separate sound cards for HDMI and the audio jack (AUX), such as the X88 Pro 13, the settings also choose
 where the sound goes: HDMI, AUX or both. The choice is kept in `/etc/cloudkey/audio`.
@@ -106,15 +129,13 @@ This project hosts no streams. If you add other channels, check that you are all
 
 ## Settings
 
-The place for the weather, further lists (M3U) and single channels for TV and radio are set up from a phone or PC:
-choose "Standort, TV und Radio einrichten" in the settings and open the address shown on the TV. The page is only
-served while that window is open. It is not encrypted, so use it in your own network only.
-
-The same and more can be written to a file:
+The easiest way is to [set up the box from your phone](#set-up-from-your-phone). The same and more can be written to a file:
 
 Optional, in `~/.config/cloudkey-media.conf` or `/etc/cloudkey-media.conf`:
 
 ```ini
+# en or de
+language = de
 # device from: mpv --audio-device=help
 audio_device = alsa/default
 # place for the weather: name, latitude and longitude
@@ -134,7 +155,7 @@ The forecast comes from [Open-Meteo](https://open-meteo.com/) (CC BY 4.0, free f
 coordinates are sent there, and nothing is loaded without `location`.
 
 The news come from the feeds of [tagesschau.de](https://www.tagesschau.de/), including the video "tagesschau in 100
-Sekunden". They are meant for private use.
+Sekunden", or in English from [Deutsche Welle](https://www.dw.com/en/). They are meant for private use.
 
 ## Building
 

@@ -2,6 +2,7 @@
 
 use crate::config::{self, Config};
 use crate::fetch;
+use crate::language::tr;
 use crate::m3u::{self, Entry};
 
 /// iptv-org list for Germany.
@@ -39,8 +40,16 @@ const TV_DEFAULT: &[(&str, &str)] = &[
     ("WDRFernsehen.de", "WDR"),
 ];
 
-const PUBLIC: &str = "Öffentlich-rechtliche";
-const OTHER: &str = "Weitere";
+fn public() -> &'static str {
+    tr("Öffentlich-rechtliche", "Public broadcasters")
+}
+
+fn other() -> &'static str {
+    tr("Weitere", "Other")
+}
+
+/// Group of the channels a user has added, as it is written to the file.
+pub const OWN: &str = "Eigene";
 
 /// Hosts used by the public broadcasters. The iptv-org list also names third parties
 /// that pass the same channels on; those are only a fallback.
@@ -140,7 +149,10 @@ fn add_all(channels: &mut Vec<Channel>, list: &str) {
 fn heading(group: &str) -> String {
     let group = group.split(';').next().unwrap_or("").trim();
     if group.is_empty() {
-        return OTHER.into();
+        return other().into();
+    }
+    if group == OWN {
+        return tr(OWN, "My channels").into();
     }
     if group.chars().any(char::is_uppercase) {
         return group.into();
@@ -166,7 +178,7 @@ pub fn radio() -> Vec<Channel> {
         .map(|entry| Channel {
             id: entry.id.clone(),
             name: entry.name.clone(),
-            group: "Deutschland".into(),
+            group: tr("Deutschland", "Germany").into(),
             streams: vec![entry],
         })
         .collect()
@@ -231,7 +243,7 @@ fn channel(entries: &[Entry], id: &str, name: Option<&str>) -> Option<Channel> {
     (!streams.is_empty()).then(|| Channel {
         id: id.to_string(),
         name,
-        group: if known { PUBLIC } else { OTHER }.into(),
+        group: if known { public() } else { other() }.into(),
         streams,
     })
 }
@@ -304,8 +316,8 @@ https://extra.example/x.m3u8
         assert_eq!(heading("tv-shows"), "TV-Shows");
         assert_eq!(heading("News;Sports"), "News");
         assert_eq!(heading("RTL plus"), "RTL plus");
-        assert_eq!(heading(""), OTHER);
-        assert_eq!(tv("", &[])[0].group, PUBLIC);
+        assert_eq!(heading(""), other());
+        assert_eq!(tv("", &[])[0].group, public());
     }
 
     #[test]
@@ -329,7 +341,7 @@ https://extra.example/x.m3u8
             .map(|name| Channel {
                 id: name.into(),
                 name: name.into(),
-                group: OTHER.into(),
+                group: other().into(),
                 streams: Vec::new(),
             })
             .collect();

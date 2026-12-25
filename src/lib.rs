@@ -6,6 +6,7 @@ pub mod console;
 pub mod fetch;
 #[cfg(feature = "ui")]
 pub mod home;
+pub mod language;
 pub mod m3u;
 #[cfg(feature = "ui")]
 pub mod news;

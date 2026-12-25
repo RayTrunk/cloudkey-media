@@ -4,6 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use crate::fetch;
+use crate::language::tr;
 
 pub const MAX_AGE: Duration = Duration::from_secs(30 * 60);
 
@@ -103,17 +104,17 @@ impl Weather {
 
     pub fn description(&self) -> &'static str {
         match self.code {
-            0 => "klar",
-            1 => "überwiegend klar",
-            2 => "leicht bewölkt",
-            3 => "bedeckt",
-            45 | 48 => "Nebel",
-            51..=57 => "Nieselregen",
-            61..=67 => "Regen",
-            71..=77 => "Schnee",
-            80..=82 => "Regenschauer",
-            85 | 86 => "Schneeschauer",
-            95..=99 => "Gewitter",
+            0 => tr("klar", "clear"),
+            1 => tr("überwiegend klar", "mostly clear"),
+            2 => tr("leicht bewölkt", "partly cloudy"),
+            3 => tr("bedeckt", "overcast"),
+            45 | 48 => tr("Nebel", "fog"),
+            51..=57 => tr("Nieselregen", "drizzle"),
+            61..=67 => tr("Regen", "rain"),
+            71..=77 => tr("Schnee", "snow"),
+            80..=82 => tr("Regenschauer", "rain showers"),
+            85 | 86 => tr("Schneeschauer", "snow showers"),
+            95..=99 => tr("Gewitter", "thunderstorm"),
             _ => "",
         }
     }

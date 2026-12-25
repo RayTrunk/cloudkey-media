@@ -10,7 +10,8 @@ use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
 
-use crate::{config, remote};
+use crate::language::tr;
+use crate::{config, remote, say};
 
 const CONTROL: &str = "cloudkey-media";
 /// OUTPUT is replaced by the device to play on, CARD by the sound card that gets the control.
@@ -59,7 +60,7 @@ fn file() -> PathBuf {
     config::cache_dir().join("volume")
 }
 
-/// `Lautstärke 70 %` or `Ton aus`
+/// `Volume 70%` or `Muted` in the language of the user
 pub fn text() -> String {
     std::fs::read_to_string(file()).unwrap_or_default()
 }
@@ -86,7 +87,7 @@ impl Output {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Both => "HDMI und AUX",
+            Self::Both => tr("HDMI und AUX", "HDMI and AUX"),
             Self::Hdmi => "HDMI",
             Self::Aux => "AUX",
         }
@@ -141,22 +142,33 @@ pub fn select(word: &str) -> String {
     let name = output.name();
     if let Err(error) = std::fs::write(CHOICE, format!("{}\n", output.word())) {
         eprintln!("cloudkey-media: {CHOICE}: {error}");
-        return format!("Die Tonausgabe lässt sich nicht speichern: {error}");
+        return say!(
+            "Die Tonausgabe lässt sich nicht speichern: {error}",
+            "The sound output cannot be saved: {error}"
+        );
     }
     let mut control = control();
     let Some(control) = control.as_mut() else {
-        return format!("Tonausgabe: {name}, ab dem nächsten Start der Oberfläche.");
+        return say!(
+            "Tonausgabe: {name}, ab dem nächsten Start der Oberfläche.",
+            "Sound output: {name}, from the next start of the TV interface."
+        );
     };
     let Some((place, card, _)) = open(output) else {
-        return "Der Ton lässt sich gerade nicht ausgeben.".into();
+        return tr(
+            "Der Ton lässt sich gerade nicht ausgeben.",
+            "There is no sound at the moment.",
+        )
+        .into();
     };
     // Each card has a control of its own, so the volume is taken along.
     control.card = card;
     control.apply();
     match place {
-        0 => format!("Tonausgabe: {name}"),
-        _ => format!(
+        0 => say!("Tonausgabe: {name}", "Sound output: {name}"),
+        _ => say!(
             "{name} ist gerade nicht verfügbar, der Ton kommt über {}.",
+            "{name} is not available at the moment, the sound comes from {}.",
             control.card
         ),
     }
@@ -222,8 +234,8 @@ pub fn start() {
                 };
                 control.apply();
                 let text = match control.muted {
-                    true => "Ton aus".into(),
-                    false => format!("Lautstärke {} %", control.level),
+                    true => tr("Ton aus", "Muted").into(),
+                    false => say!("Lautstärke {} %", "Volume {}%", control.level),
                 };
                 if let Err(error) = std::fs::write(file(), text) {
                     eprintln!("cloudkey-media: volume: {error}");

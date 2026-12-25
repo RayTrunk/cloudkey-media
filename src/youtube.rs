@@ -6,7 +6,8 @@ use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
-use crate::{config, console, remote, screen};
+use crate::language::tr;
+use crate::{config, console, remote, say, screen};
 
 /// Returned by the home screen instead of a TV channel.
 pub const ID: &str = "youtube:";
@@ -80,14 +81,22 @@ pub fn run() -> Result<(), String> {
         .stderr(output)
         .spawn()
         .map_err(|error| match error.kind() {
-            io::ErrorKind::NotFound => "Für YouTube fehlt das Paket cog.".into(),
+            io::ErrorKind::NotFound => tr(
+                "Für YouTube fehlt das Paket cog.",
+                "YouTube needs the package cog.",
+            )
+            .into(),
             _ => failed(error),
         })?;
     let result = loop {
         if let Some(status) = browser.try_wait().map_err(failed)? {
             break match status.success() {
                 true => Ok(()),
-                false => Err(format!("YouTube: {status}, siehe {}", log.display())),
+                false => Err(say!(
+                    "YouTube: {status}, siehe {}",
+                    "YouTube: {status}, see {}",
+                    log.display()
+                )),
             };
         }
         if keys.pressed().contains(&remote::HOME) {

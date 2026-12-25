@@ -16,9 +16,11 @@ use slint::{Color, ComponentHandle, ModelRc, Timer, TimerMode};
 
 use crate::catalog::{self, Channel};
 use crate::config::{self, Config};
+use crate::language::{self, tr};
 use crate::news::{self, Article};
 use crate::player::Player;
 use crate::remote::{self, Learner, Progress};
+use crate::say;
 use crate::setup::Server;
 use crate::sky::sky;
 use crate::volume::{self, Output};
@@ -33,6 +35,8 @@ pub const VIDEO: &str = "video:";
 pub const CHANGED: &str = "changed:";
 /// Put before the output that has been chosen for the sound.
 pub const SOUND: &str = "sound:";
+/// Put before the language that has been chosen.
+pub const LANGUAGE: &str = "language:";
 
 /// Cards from left to right, as in `ui/home.slint`.
 const TV: usize = 0;
@@ -45,29 +49,41 @@ const VISIBLE_ROWS: usize = 3;
 /// Rows of the overview.
 const OVERVIEW_ROWS: usize = 11;
 
-const WEEKDAYS: [&str; 7] = [
-    "Montag",
-    "Dienstag",
-    "Mittwoch",
-    "Donnerstag",
-    "Freitag",
-    "Samstag",
-    "Sonntag",
+const WEEKDAYS: [[&str; 2]; 7] = [
+    ["Montag", "Monday"],
+    ["Dienstag", "Tuesday"],
+    ["Mittwoch", "Wednesday"],
+    ["Donnerstag", "Thursday"],
+    ["Freitag", "Friday"],
+    ["Samstag", "Saturday"],
+    ["Sonntag", "Sunday"],
 ];
-const MONTHS: [&str; 12] = [
-    "Januar",
-    "Februar",
-    "März",
-    "April",
-    "Mai",
-    "Juni",
-    "Juli",
-    "August",
-    "September",
-    "Oktober",
-    "November",
-    "Dezember",
+const MONTHS: [[&str; 2]; 12] = [
+    ["Januar", "January"],
+    ["Februar", "February"],
+    ["März", "March"],
+    ["April", "April"],
+    ["Mai", "May"],
+    ["Juni", "June"],
+    ["Juli", "July"],
+    ["August", "August"],
+    ["September", "September"],
+    ["Oktober", "October"],
+    ["November", "November"],
+    ["Dezember", "December"],
 ];
+
+/// `Mittwoch, 23. Dezember` or `Wednesday, 23 December`
+fn day(date: &impl Datelike) -> String {
+    let word = |[german, english]: [&'static str; 2]| tr(german, english);
+    say!(
+        "{}, {}. {}",
+        "{}, {} {}",
+        word(WEEKDAYS[date.weekday().num_days_from_monday() as usize]),
+        date.day(),
+        word(MONTHS[date.month0() as usize])
+    )
+}
 
 /// The rows of the settings.
 #[derive(Clone, Copy, PartialEq)]
@@ -76,17 +92,20 @@ enum Setting {
     Sound,
     Learn,
     Forget,
+    Language,
     Quit,
 }
 
 impl Setting {
     fn name(self) -> &'static str {
         match self {
-            Self::Setup => "Standort, TV und Radio einrichten",
-            Self::Sound => "Tonausgabe",
-            Self::Learn => "Fernbedienung anlernen",
-            Self::Forget => "Angelernte Tasten löschen",
-            Self::Quit => "Oberfläche beenden",
+            Self::Setup => tr("Vom Handy einrichten", "Set up from your phone"),
+            Self::Sound => tr("Tonausgabe", "Sound output"),
+            Self::Learn => tr("Fernbedienung anlernen", "Teach a remote control"),
+            Self::Forget => tr("Angelernte Tasten löschen", "Delete taught keys"),
+            // In both languages, to be found by everyone.
+            Self::Language => "Sprache / Language",
+            Self::Quit => tr("Oberfläche beenden", "Leave the TV interface"),
         }
     }
 }
@@ -138,7 +157,7 @@ pub struct State {
 pub struct Now {
     /// `2026-12-23`
     pub date: String,
-    /// `Mittwoch, 23. Dezember`
+    /// `Mittwoch, 23. Dezember` or `Wednesday, 23 December`
     pub day: String,
     pub hour: u32,
     pub minute: u32,
@@ -147,14 +166,9 @@ pub struct Now {
 impl Now {
     fn local() -> Self {
         let now = Local::now();
-        let weekday = WEEKDAYS[now.weekday().num_days_from_monday() as usize];
         Now {
             date: now.format("%Y-%m-%d").to_string(),
-            day: format!(
-                "{weekday}, {}. {}",
-                now.day(),
-                MONTHS[now.month0() as usize]
-            ),
+            day: day(&now),
             hour: now.hour(),
             minute: now.minute(),
         }
@@ -333,9 +347,9 @@ impl State {
 
     fn note(&self, channel: &Channel) -> &'static str {
         if self.card == TV && channel.id == self.last_tv {
-            "zuletzt gesehen"
+            tr("zuletzt gesehen", "last watched")
         } else if self.card == RADIO && self.playing.as_ref() == Some(&channel.id) {
-            "läuft"
+            tr("läuft", "playing")
         } else {
             ""
         }
@@ -345,15 +359,22 @@ impl State {
         let Some(day) = self.weather.as_ref().and_then(|w| w.day(&now.date)) else {
             return Vec::new();
         };
-        let range = format!(
+        let range = say!(
             "{} bis {}",
+            "{} to {}",
             format_degrees(day.low),
             format_degrees(day.high)
         );
         [
-            ("Heute", range),
-            ("Sonnenaufgang", format!("{} Uhr", day.sunrise)),
-            ("Sonnenuntergang", format!("{} Uhr", day.sunset)),
+            (tr("Heute", "Today"), range),
+            (
+                tr("Sonnenaufgang", "Sunrise"),
+                say!("{} Uhr", "{}", day.sunrise),
+            ),
+            (
+                tr("Sonnenuntergang", "Sunset"),
+                say!("{} Uhr", "{}", day.sunset),
+            ),
         ]
         .map(|(name, note)| Row {
             name: name.into(),
@@ -365,7 +386,7 @@ impl State {
 
     fn settings(&self) -> Vec<Setting> {
         use Setting::*;
-        let mut all = vec![Setup, Sound, Learn, Forget, Quit];
+        let mut all = vec![Setup, Sound, Learn, Forget, Language, Quit];
         all.retain(|setting| *setting != Sound || self.sound.is_some());
         all
     }
@@ -394,8 +415,11 @@ impl State {
                 eprintln!("cloudkey-media: setup page: {error}");
                 self.panel = Panel::Closed;
                 self.gear = false;
-                self.message =
-                    "Zum Einrichten braucht die Box eine Verbindung zum Netzwerk.".into();
+                self.message = tr(
+                    "Zum Einrichten braucht die Box eine Verbindung zum Netzwerk.",
+                    "Setting up needs a connection to the network.",
+                )
+                .into();
             }
         }
     }
@@ -412,7 +436,10 @@ impl State {
             }
             Err(error) => {
                 eprintln!("cloudkey-media: infrared receiver: {error}");
-                self.end_learning("Der Infrarot-Empfänger ist nicht verfügbar.");
+                self.end_learning(tr(
+                    "Der Infrarot-Empfänger ist nicht verfügbar.",
+                    "The infrared receiver is not available.",
+                ));
             }
         }
     }
@@ -441,26 +468,45 @@ impl State {
             Progress::Waiting => return before != (learner.wanted().map(|w| w.0), learner.taken),
             Progress::Finished => {
                 let message = match remote::learn(&learner.codes) {
-                    Ok(()) => format!("{} Tasten angelernt.", learner.codes.len()),
-                    Err(error) => format!("Die Tasten lassen sich nicht speichern: {error}"),
+                    Ok(()) => say!(
+                        "{} Tasten angelernt.",
+                        "{} keys taught.",
+                        learner.codes.len()
+                    ),
+                    Err(error) => say!(
+                        "Die Tasten lassen sich nicht speichern: {error}",
+                        "The keys cannot be saved: {error}"
+                    ),
                 };
                 self.end_learning(&message);
             }
-            Progress::GaveUp => self.end_learning("Anlernen abgebrochen, es kam kein Signal an."),
+            Progress::GaveUp => self.end_learning(tr(
+                "Anlernen abgebrochen, es kam kein Signal an.",
+                "Stopped, because no signal arrived.",
+            )),
         }
         true
     }
 
     fn hint(&self) -> &'static str {
         match self.card {
-            TV | RADIO => "Keine Sender gefunden.",
-            YOUTUBE => "OK: starten. Mit der Home-Taste geht es zurück.",
-            NEWS => "Die Nachrichten sind gerade nicht abrufbar.",
-            WEATHER if self.place.is_empty() => {
-                "Trage place und location in cloudkey-media.conf ein."
-            }
-            WEATHER => "Das Wetter ist gerade nicht abrufbar.",
-            _ => "Kommt in einer späteren Version.",
+            TV | RADIO => tr("Keine Sender gefunden.", "No channels found."),
+            YOUTUBE => tr(
+                "OK: starten. Mit der Home-Taste geht es zurück.",
+                "OK: start. The Home key leads back.",
+            ),
+            NEWS => tr(
+                "Die Nachrichten sind gerade nicht abrufbar.",
+                "The news are not available at the moment.",
+            ),
+            WEATHER if self.place.is_empty() => tr(
+                "Wähle deinen Ort in den Einstellungen unter „Vom Handy einrichten“.",
+                "Choose your place in the settings under \"Set up from your phone\".",
+            ),
+            _ => tr(
+                "Das Wetter ist gerade nicht abrufbar.",
+                "The weather is not available at the moment.",
+            ),
         }
     }
 }
@@ -478,8 +524,41 @@ fn moved(position: usize, step: i32, count: usize) -> usize {
         .min(count.saturating_sub(1))
 }
 
+fn tv_title() -> &'static str {
+    tr("Live-TV", "Live TV")
+}
+
+fn news_title() -> &'static str {
+    tr("Nachrichten", "News")
+}
+
 /// Puts state and time on the screen.
 pub fn render(home: &Home, state: &State, now: &Now) {
+    home.set_titles(ModelRc::from(
+        [
+            tv_title(),
+            "YouTube",
+            "Radio",
+            news_title(),
+            tr("Wetter", "Weather"),
+        ]
+        .map(slint::SharedString::from)
+        .as_slice(),
+    ));
+    home.set_keys_hint(
+        tr(
+            "Pfeile: auswählen      OK: öffnen",
+            "Arrows: select      OK: open",
+        )
+        .into(),
+    );
+    home.set_overview_hint(
+        tr(
+            "Links/Rechts: Rubrik    Hoch/Runter: Sender    OK: starten    Zurück: schließen",
+            "Left/Right: group    Up/Down: channel    OK: start    Back: close",
+        )
+        .into(),
+    );
     home.set_time(format!("{:02}:{:02}", now.hour, now.minute).into());
     home.set_date(now.day.as_str().into());
     home.set_card(state.card as i32);
@@ -501,12 +580,12 @@ pub fn render(home: &Home, state: &State, now: &Now) {
             text => slint::format!("{}, {text}", state.place),
         });
         hours.push(Hour {
-            label: "Jetzt".into(),
+            label: tr("Jetzt", "Now").into(),
             value: temperature.into(),
         });
         for (hour, degrees) in weather.next_hours(&now.date, now.hour) {
             hours.push(Hour {
-                label: slint::format!("{hour} Uhr"),
+                label: say!("{hour} Uhr", "{hour:02}:00").into(),
                 value: format_degrees(degrees).into(),
             });
         }
@@ -560,7 +639,7 @@ fn render_overview(home: &Home, state: &State) {
         })
         .collect();
     home.set_overview_title(match state.card {
-        TV => "Live-TV".into(),
+        TV => tv_title().into(),
         _ => "Radio".into(),
     });
     home.set_overview_groups(ModelRc::from(names.as_slice()));
@@ -574,12 +653,18 @@ fn render_panel(home: &Home, state: &State) {
     match &state.panel {
         Panel::Closed | Panel::Overview(..) => {}
         Panel::Settings(selected) => {
-            title = "Einstellungen";
-            text = "OK: auswählen      Zurück: schließen".into();
+            title = tr("Einstellungen", "Settings");
+            text = tr(
+                "OK: auswählen      Zurück: schließen",
+                "OK: select      Back: close",
+            )
+            .into();
             for (index, setting) in state.settings().into_iter().enumerate() {
                 let note = match (setting, state.learned) {
+                    (Setting::Setup, _) => tr("Ort, TV, Radio", "place, TV, radio").into(),
                     (Setting::Sound, _) => state.sound.map_or("", Output::name).into(),
-                    (Setting::Forget, 0) => "keine".into(),
+                    (Setting::Forget, 0) => tr("keine", "none").into(),
+                    (Setting::Language, _) => language::now().name().into(),
                     (Setting::Forget, count) => slint::format!("{count}"),
                     _ => "".into(),
                 };
@@ -591,13 +676,17 @@ fn render_panel(home: &Home, state: &State) {
             }
         }
         Panel::Sound(selected) => {
-            title = "Tonausgabe";
-            text = "OK: umschalten      Zurück: abbrechen".into();
+            title = Setting::Sound.name();
+            text = tr(
+                "OK: umschalten      Zurück: abbrechen",
+                "OK: switch      Back: cancel",
+            )
+            .into();
             for (index, output) in Output::ALL.into_iter().enumerate() {
                 rows.push(Row {
                     name: output.name().into(),
                     note: if state.sound == Some(output) {
-                        "eingestellt".into()
+                        tr("eingestellt", "in use").into()
                     } else {
                         "".into()
                     },
@@ -606,34 +695,52 @@ fn render_panel(home: &Home, state: &State) {
             }
         }
         Panel::Setup(address, _) => {
-            title = "Einrichten";
+            title = Setting::Setup.name();
             article.title = address.clone();
-            article.text = "Öffne diese Adresse am Handy oder PC im selben Netzwerk, oder scanne \
-                den Code.\n\nDie Seite ist nur erreichbar, solange dieses Fenster offen ist."
-                .into();
-            text = "Zurück: fertig".into();
+            article.text = tr(
+                "Öffne diese Adresse am Handy oder PC im selben Netzwerk, oder scanne \
+                 den Code.\n\nDie Seite ist nur erreichbar, solange dieses Fenster offen ist.",
+                "Open this address on a phone or PC in the same network, or scan the \
+                 code.\n\nThe page can only be reached while this window is open.",
+            )
+            .into();
+            text = tr("Zurück: fertig", "Back: done").into();
             home.set_panel_code(qr_code(address));
         }
         Panel::News => {
-            title = "Nachrichten";
+            title = news_title();
             article = state.news[state.rows[NEWS]].clone();
-            text = format!(
+            text = say!(
                 "{} Uhr, {}      Hoch/Runter: blättern",
+                "{}, {}      Up/Down: next article",
                 article.time,
-                news::SOURCE
+                news::source().name
             );
         }
         Panel::Learning(learner, _) => {
-            title = "Fernbedienung anlernen";
+            title = Setting::Learn.name();
             if let Some((number, wanted)) = learner.wanted() {
-                key = wanted.name;
+                key = wanted.name();
                 text = match (learner.taken, wanted.needed) {
-                    (true, _) => "Diese Taste ist schon vergeben, bitte eine andere drücken.",
-                    (_, true) => "Drücke diese Taste einmal kurz.",
-                    (_, false) => "Drücke diese Taste, oder warte kurz, wenn sie fehlt.",
+                    (true, _) => tr(
+                        "Diese Taste ist schon vergeben, bitte eine andere drücken.",
+                        "This key is already in use, please press another one.",
+                    ),
+                    (_, true) => tr(
+                        "Drücke diese Taste einmal kurz.",
+                        "Press this key once, briefly.",
+                    ),
+                    (_, false) => tr(
+                        "Drücke diese Taste, oder warte kurz, wenn sie fehlt.",
+                        "Press this key, or wait a moment if there is none.",
+                    ),
                 }
                 .into();
-                text += &format!("      {number} von {}", remote::KEYS.len());
+                text += &say!(
+                    "      {number} von {}",
+                    "      {number} of {}",
+                    remote::KEYS.len()
+                );
             }
         }
     }
@@ -749,10 +856,22 @@ pub fn run(
                     Setting::Learn => return state.start_learning(),
                     Setting::Forget => {
                         let error = remote::forget().and_then(|()| remote::apply()).err();
-                        let message = error.map_or("Angelernte Tasten gelöscht.".into(), |error| {
-                            format!("Das Löschen hat nicht geklappt: {error}")
-                        });
+                        let message = error.map_or(
+                            tr("Angelernte Tasten gelöscht.", "Taught keys deleted.").into(),
+                            |error| {
+                                say!(
+                                    "Das Löschen hat nicht geklappt: {error}",
+                                    "The keys could not be deleted: {error}"
+                                )
+                            },
+                        );
                         return state.end_learning(&message);
+                    }
+                    // Lists and news differ, so the screen starts again.
+                    Setting::Language => {
+                        let wanted = language::now().other().code();
+                        *chosen.borrow_mut() = Some(format!("{LANGUAGE}{wanted}"));
+                        return quit();
                     }
                     Setting::Quit => return quit(),
                 },
@@ -872,7 +991,11 @@ pub fn run(
                 changed = true;
                 *radio.borrow_mut() = None;
                 state.playing = None;
-                state.message = "Der Radiosender ist gerade nicht erreichbar.".into();
+                state.message = tr(
+                    "Der Radiosender ist gerade nicht erreichbar.",
+                    "The radio station is not available at the moment.",
+                )
+                .into();
             }
             if changed && let Some(home) = home.upgrade() {
                 render(&home, &state, &now);
@@ -931,6 +1054,7 @@ fn start_loading(config: Config) -> Receiver<Loaded> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::language::Language;
     use crate::m3u::Entry;
 
     fn channels(ids: &[&str]) -> Vec<Channel> {
@@ -980,7 +1104,7 @@ mod tests {
             ..State::default()
         };
         state.set_tv(channels(&["a", "b"]));
-        assert_eq!(names(&state), ["A", ">Bzuletzt gesehen"]);
+        assert_eq!(names(&state), ["A", ">Blast watched"]);
         state.set_tv(channels(&["x", "a", "b"]));
         assert_eq!(state.selected().unwrap().id, "b");
         state.set_tv(channels(&["x"]));
@@ -1001,7 +1125,7 @@ mod tests {
         assert_eq!(state.rows[TV], 1);
         state.move_card(1);
         state.move_card(1);
-        assert_eq!(names(&state), [">R1", "R2läuft"]);
+        assert_eq!(names(&state), [">R1", "R2playing"]);
         state.move_card(-1);
         state.move_row(1);
         assert!(state.selected().is_none());
@@ -1045,7 +1169,7 @@ mod tests {
     #[test]
     fn the_sound_can_be_chosen_if_there_are_two_outputs() {
         let mut state = State::default();
-        assert_eq!(state.settings().len(), 4);
+        assert_eq!(state.settings().len(), 5);
         state.sound = Some(Output::Aux);
         state.panel = Panel::Settings(0);
         state.move_row(1);
@@ -1063,7 +1187,7 @@ mod tests {
         for _ in 0..5 {
             state.move_row(1);
         }
-        assert!(matches!(state.panel, Panel::Settings(4)));
+        assert!(matches!(state.panel, Panel::Settings(5)));
     }
 
     #[test]
@@ -1133,6 +1257,29 @@ mod tests {
     }
 
     #[test]
+    fn everything_is_german_on_request() {
+        let friday = chrono::NaiveDate::from_ymd_opt(2026, 12, 25).unwrap();
+        assert_eq!(day(&friday), "Friday, 25 December");
+        language::IN_TEST.set(Some(Language::German));
+        assert_eq!(day(&friday), "Freitag, 25. Dezember");
+        let state = State {
+            weather: weather::parse(include_str!("../data/weather-sample.csv")),
+            card: WEATHER,
+            ..State::default()
+        };
+        assert_eq!(
+            names(&state),
+            [
+                "Heute−1° bis 4°",
+                "Sonnenaufgang08:15 Uhr",
+                "Sonnenuntergang15:55 Uhr"
+            ]
+        );
+        assert_eq!(state.weather.unwrap().description(), "leicht bewölkt");
+        language::IN_TEST.set(None);
+    }
+
+    #[test]
     fn weather_card_shows_the_day() {
         let weather = weather::parse(include_str!("../data/weather-sample.csv"));
         let state = State {
@@ -1140,7 +1287,7 @@ mod tests {
             card: WEATHER,
             ..State::default()
         };
-        assert_eq!(names(&state)[0], "Heute−1° bis 4°");
-        assert_eq!(names(&state)[1], "Sonnenaufgang08:15 Uhr");
+        assert_eq!(names(&state)[0], "Today−1° to 4°");
+        assert_eq!(names(&state)[1], "Sunrise08:15");
     }
 }

@@ -8,12 +8,13 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crate::config;
+use crate::language::tr;
 
 pub struct Key {
     /// Name in the file with learned keys.
     id: &'static str,
-    /// Name on the screen.
-    pub name: &'static str,
+    /// Name on the screen in German and English.
+    names: [&'static str; 2],
     /// Key code from linux/input-event-codes.h. mpv reads its keys from the text console,
     /// which has no keys such as OK or volume, hence Enter, Esc and F8 to F10.
     code: u32,
@@ -23,10 +24,23 @@ pub struct Key {
     pub needed: bool,
 }
 
-const fn key(id: &'static str, name: &'static str, code: u32, default: u64, needed: bool) -> Key {
+impl Key {
+    pub fn name(&self) -> &'static str {
+        let [german, english] = self.names;
+        tr(german, english)
+    }
+}
+
+const fn key(
+    id: &'static str,
+    names: [&'static str; 2],
+    code: u32,
+    default: u64,
+    needed: bool,
+) -> Key {
     Key {
         id,
-        name,
+        names,
         code,
         default,
         needed,
@@ -40,17 +54,17 @@ pub const LOUDER: u16 = 68;
 
 /// In the order in which they are learned.
 pub const KEYS: [Key; 11] = [
-    key("up", "Hoch", 103, 0x116, true),
-    key("down", "Runter", 108, 0x11a, true),
-    key("left", "Links", 105, 0x151, true),
-    key("right", "Rechts", 106, 0x150, true),
-    key("ok", "OK", 28, 0x113, true),
-    key("back", "Zurück", 1, 0x119, true),
-    key("menu", "Menü", 15, 0x14c, false),
-    key("home", "Home", 102, 0x111, false),
-    key("volume-up", "Lauter", 68, 0x118, false),
-    key("volume-down", "Leiser", 67, 0x110, false),
-    key("mute", "Stumm", 66, 0x143, false),
+    key("up", ["Hoch", "Up"], 103, 0x116, true),
+    key("down", ["Runter", "Down"], 108, 0x11a, true),
+    key("left", ["Links", "Left"], 105, 0x151, true),
+    key("right", ["Rechts", "Right"], 106, 0x150, true),
+    key("ok", ["OK", "OK"], 28, 0x113, true),
+    key("back", ["Zurück", "Back"], 1, 0x119, true),
+    key("menu", ["Menü", "Menu"], 15, 0x14c, false),
+    key("home", ["Home", "Home"], 102, 0x111, false),
+    key("volume-up", ["Lauter", "Volume +"], 68, 0x118, false),
+    key("volume-down", ["Leiser", "Volume −"], 67, 0x110, false),
+    key("mute", ["Stumm", "Mute"], 66, 0x143, false),
 ];
 
 /// Codes and the index of their key in `KEYS`.

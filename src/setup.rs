@@ -13,8 +13,10 @@ use std::time::Duration;
 
 use crate::catalog;
 use crate::config::{self, Config};
-use crate::m3u;
+use crate::language::tr;
+use crate::{m3u, say};
 
+/// Values are written as `{{name}}`, texts as `{{German|English}}`.
 const PAGE: &str = include_str!("../data/setup.html");
 const PORT: u16 = 8080;
 const LARGEST_HEAD: usize = 16 * 1024;
@@ -153,7 +155,14 @@ fn serve(stream: &TcpStream, code: &str) -> io::Result<bool> {
     let Some(path) = path.strip_prefix(code) else {
         // Makes trying out codes slow, as there is one request at a time.
         thread::sleep(Duration::from_millis(300));
-        answer(stream, "404 Not Found", "Diese Adresse gilt nicht mehr.")?;
+        answer(
+            stream,
+            "404 Not Found",
+            tr(
+                "Diese Adresse gilt nicht mehr.",
+                "This address is no longer valid.",
+            ),
+        )?;
         return Ok(false);
     };
     let form = |text: &[u8]| parse_form(&String::from_utf8_lossy(text));
@@ -175,13 +184,18 @@ fn serve(stream: &TcpStream, code: &str) -> io::Result<bool> {
         ("POST", "/save") => {
             let result = save(&form(&request.body));
             let saved = result.is_ok();
-            let text = result.unwrap_or_else(|error| format!("Nicht gespeichert.\n{error}"));
+            let text = result
+                .unwrap_or_else(|error| say!("Nicht gespeichert.\n{error}", "Not saved.\n{error}"));
             let page = page(code, &config::load().unwrap_or_default(), &text);
             answer(stream, "200 OK", &page)?;
             Ok(saved)
         }
         _ => {
-            answer(stream, "404 Not Found", "Diese Seite gibt es nicht.")?;
+            answer(
+                stream,
+                "404 Not Found",
+                tr("Diese Seite gibt es nicht.", "There is no such page."),
+            )?;
             Ok(false)
         }
     }
@@ -264,11 +278,14 @@ fn page(code: &str, config: &Config, result: &str) -> String {
     let mut page = String::new();
     for (index, part) in PAGE.split("{{").enumerate() {
         let known = part.split_once("}}").and_then(|(name, rest)| {
+            if let Some((german, english)) = name.split_once('|') {
+                return Some((tr(german, english), rest));
+            }
             let (_, value) = values.iter().find(|(known, _)| *known == name)?;
-            Some((value, rest))
+            Some((value.as_str(), rest))
         });
         match known {
-            Some((value, rest)) => page.extend([value.as_str(), rest]),
+            Some((value, rest)) => page.extend([value, rest]),
             None if index == 0 => page += part,
             None => page.extend(["{{", part]),
         }
@@ -289,7 +306,11 @@ fn upload(
     };
     let text = String::from_utf8_lossy(content);
     if m3u::parse(&text).is_empty() {
-        return Err("In dieser Datei sind keine Sender (M3U mit http-Adressen).".into());
+        return Err(tr(
+            "In dieser Datei sind keine Sender (M3U mit http-Adressen).",
+            "This file contains no channels (M3U with http addresses).",
+        )
+        .into());
     }
     let name = get("name");
     let name = name.rsplit_once('.').map_or(name, |(name, _)| name);
@@ -301,7 +322,12 @@ fn upload(
     let path = directory.join(format!("{kind}-{name}.m3u"));
     std::fs::create_dir_all(directory)
         .and_then(|()| std::fs::write(&path, text.as_bytes()))
-        .map_err(|error| format!("Die Datei lässt sich nicht speichern: {error}"))?;
+        .map_err(|error| {
+            say!(
+                "Die Datei lässt sich nicht speichern: {error}",
+                "The file cannot be saved: {error}"
+            )
+        })?;
     Ok(path.display().to_string())
 }
 
@@ -322,7 +348,10 @@ fn save(form: &HashMap<String, String>) -> Result<String, String> {
                 let uploaded = Path::new(&line).parent() == Some(&directory);
                 match m3u::is_stream_url(&line) || uploaded || known.contains(&&line) {
                     true => Ok(line),
-                    false => Err(format!("Das ist keine Adresse: {line}")),
+                    false => Err(say!(
+                        "Das ist keine Adresse: {line}",
+                        "This is not an address: {line}"
+                    )),
                 }
             })
             .collect()
@@ -335,7 +364,11 @@ fn save(form: &HashMap<String, String>) -> Result<String, String> {
     };
     let (place, location) = (one("place"), one("location"));
     if place.is_empty() != location.is_empty() {
-        return Err("Bitte den Ort über die Suche auswählen.".into());
+        return Err(tr(
+            "Bitte den Ort über die Suche auswählen.",
+            "Please choose the place with the search.",
+        )
+        .into());
     }
 
     config::save(&[
@@ -352,17 +385,20 @@ fn save(form: &HashMap<String, String>) -> Result<String, String> {
     store(config::own_file("tv"), &tv_own)?;
     store(config::own_file("radio"), &radio_own)?;
 
-    let mut result = String::from("Gespeichert. Am Fernseher „Zurück“ drücken, dann gilt es.");
+    let mut result = String::from(tr(
+        "Gespeichert. Am Fernseher „Zurück“ drücken, dann gilt es.",
+        "Saved. Press \"Back\" at the TV to put it into effect.",
+    ));
     if let Some(place) = place.first() {
-        result += &format!("\nOrt: {place}");
+        result += &say!("\nOrt: {place}", "\nPlace: {place}");
     }
     for list in tv.iter().chain(&radio) {
         result += &match catalog::source(list, true) {
             Ok(text) => {
                 let count = m3u::parse(&text).len();
-                format!("\n{list}: {count} Adressen")
+                say!("\n{list}: {count} Adressen", "\n{list}: {count} addresses")
             }
-            Err(error) => format!("\nNicht lesbar: {error}"),
+            Err(error) => say!("\nNicht lesbar: {error}", "\nNot readable: {error}"),
         };
     }
     Ok(result)
@@ -376,9 +412,15 @@ fn own(text: &str) -> Result<String, String> {
         let (name, address) = line.split_at(start.unwrap_or(line.len()));
         let name = name.trim().trim_end_matches('=').trim();
         if name.is_empty() || !m3u::is_stream_url(address) {
-            return Err(format!("Bitte „Name = Adresse“ schreiben: {line}"));
+            return Err(say!(
+                "Bitte „Name = Adresse“ schreiben: {line}",
+                "Please write \"name = address\": {line}"
+            ));
         }
-        list += &format!("#EXTINF:-1 group-title=\"Eigene\",{name}\n{address}\n");
+        list += &format!(
+            "#EXTINF:-1 group-title=\"{}\",{name}\n{address}\n",
+            catalog::OWN
+        );
     }
     Ok(list)
 }
@@ -448,8 +490,8 @@ mod tests {
             .map(|e| (&*e.name, &*e.url, &*e.group))
             .collect();
         let expected = [
-            ("Mein TV", "https://a.example/x?b=1,2", "Eigene"),
-            ("Zwei", "http://b.example/", "Eigene"),
+            ("Mein TV", "https://a.example/x?b=1,2", catalog::OWN),
+            ("Zwei", "http://b.example/", catalog::OWN),
         ];
         assert_eq!(found, expected);
         for wrong in [
@@ -483,6 +525,22 @@ mod tests {
         let page = page("a", &config, "<b>{{token}}");
         assert!(page.contains("value=\"&quot;&gt;&lt;script&gt;\""));
         assert!(page.contains("&lt;b&gt;{{token}}</div>"));
+    }
+
+    #[test]
+    fn the_page_is_available_in_both_languages() {
+        use crate::language::{IN_TEST, Language};
+        let english = page("a", &Config::default(), "");
+        IN_TEST.set(Some(Language::German));
+        let german = page("a", &Config::default(), "");
+        IN_TEST.set(None);
+        assert!(german.contains("<html lang=\"de\">") && german.contains("<h2>Fernsehen</h2>"));
+        assert!(english.contains("<html lang=\"en\">") && english.contains("<h2>TV</h2>"));
+        assert!(english.contains("language: 'en'"));
+        for page in [german, english] {
+            assert!(!page.contains("{{") && !page.contains("}}"), "{page}");
+        }
+        assert_eq!(PAGE.matches("{{").count(), PAGE.matches("}}").count());
     }
 
     #[test]

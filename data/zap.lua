@@ -7,6 +7,7 @@
 -- CLOUDKEY_PLAYLIST  file for the playlist handed to the demuxer
 -- CLOUDKEY_LOG       file for messages, optional
 -- CLOUDKEY_VOLUME    file with the volume as text, optional
+-- CLOUDKEY_LANGUAGE  de or en
 -- CLOUDKEY_ONCE      set for a single video, after which mpv ends
 
 local ZAP_DELAY = 0.4 -- seconds without another key press before a channel is loaded
@@ -15,8 +16,11 @@ local LOG_LINES = 5000
 local ONCE = os.getenv("CLOUDKEY_ONCE") ~= nil
 local BANNER = 4       -- seconds the banner stays after the picture has appeared
 local LIST_TIMEOUT = 60
-local KEYS = ONCE and "Esc: zurück" or
-    "Hoch/Runter: umschalten    OK: Senderliste    Esc: Startbildschirm"
+local ENGLISH = os.getenv("CLOUDKEY_LANGUAGE") == "en"
+local function tr(german, english) return ENGLISH and english or german end
+local KEYS = ONCE and tr("Esc: zurück", "Esc: back") or
+    tr("Hoch/Runter: umschalten    OK: Senderliste    Esc: Startbildschirm",
+        "Up/Down: switch    OK: channel list    Esc: home screen")
 
 local channels, groups, current = {}, {}, 1
 for line in io.lines(os.getenv("CLOUDKEY_CHANNELS")) do
@@ -104,10 +108,11 @@ local function draw_list()
     local group = groups[list.group]
     local events = {
         box(0, 0, 1260, 1080, INK, "24"),
-        text(96, 84, 48, WHITE, 4, "Sender"),
+        text(96, 84, 48, WHITE, 4, tr("Sender", "Channels")),
         text(1200, 84, 40, SOFT, 6, os.date("%H:%M")),
         text(96, 1024, 28, SOFT, 4,
-            "Links/Rechts: Rubrik    Hoch/Runter: Sender    OK: ansehen    Esc: schließen"),
+            tr("Links/Rechts: Rubrik    Hoch/Runter: Sender    OK: ansehen    Esc: schließen",
+                "Left/Right: group    Up/Down: channel    OK: watch    Esc: close")),
     }
     local function add(event) events[#events + 1] = event end
 
@@ -125,7 +130,7 @@ local function draw_list()
         if chosen then add(box(510, y - 34, 702, 68, SUN, "00", 14)) end
         add(text(596, y, 30, chosen and INK or SOFT, 6, tostring(number)))
         add(text(624, y, 38, chosen and INK or WHITE, 4, channels[number].name, playing and 1090 or 1196))
-        if playing then add(text(1192, y, 28, chosen and INK or SUN, 6, "läuft")) end
+        if playing then add(text(1192, y, 28, chosen and INK or SUN, 6, tr("läuft", "playing"))) end
     end
     draw(events)
 end
@@ -256,7 +261,7 @@ timer:kill()
 local function switch(index, at_once)
     current = index
     request, entry = request + 1, nil
-    show("wird geladen …")
+    show(tr("wird geladen …", "loading …"))
     timer:kill()
     if at_once then start() else timer:resume() end
 end
@@ -344,7 +349,7 @@ mp.register_event("end-file", function(event)
         load()
     else
         entry = nil
-        show("ist gerade nicht erreichbar.    " .. KEYS)
+        show(tr("ist gerade nicht erreichbar.    ", "is not available at the moment.    ") .. KEYS)
     end
 end)
 
@@ -386,5 +391,5 @@ if log then
     end)
 end
 
-show("wird geladen …    " .. KEYS)
+show(tr("wird geladen …    ", "loading …    ") .. KEYS)
 start()

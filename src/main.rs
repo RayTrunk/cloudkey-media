@@ -1,7 +1,7 @@
 use std::process::ExitCode;
 
 use cloudkey_media::player::{Kind, Player};
-use cloudkey_media::{catalog, config};
+use cloudkey_media::{catalog, config, language};
 
 const USAGE: &str = "usage: cloudkey-media [tv|radio [CHANNEL]]
 
@@ -22,6 +22,7 @@ fn main() -> ExitCode {
 
 fn run(args: &[String]) -> Result<(), String> {
     let config = config::load()?;
+    language::choose(config.language);
     let (kind, channels) = match args.first().map(String::as_str) {
         #[cfg(feature = "ui")]
         None => return show_home(config),
@@ -72,7 +73,8 @@ fn show_home(mut config: config::Config) -> Result<(), String> {
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
-    use cloudkey_media::{console, home, screen};
+    use cloudkey_media::language::tr;
+    use cloudkey_media::{console, home, news, say, screen};
 
     if cfg!(target_os = "linux") && !console::is_screen() {
         return Err(
@@ -126,7 +128,11 @@ fn show_home(mut config: config::Config) -> Result<(), String> {
             }
             eprintln!("cloudkey-media: {error}");
             std::thread::sleep(Duration::from_secs(1));
-            message = "Der Startbildschirm wurde nach einem Fehler neu gestartet.".into();
+            message = tr(
+                "Der Startbildschirm wurde nach einem Fehler neu gestartet.",
+                "The home screen was started again after an error.",
+            )
+            .into();
             continue;
         }
         let id = String::from_utf8_lossy(&ended.stdout);
@@ -140,7 +146,7 @@ fn show_home(mut config: config::Config) -> Result<(), String> {
         }
         if let Some(video) = id.strip_prefix(home::VIDEO) {
             card = home::NEWS;
-            let played = Player::new(&config).play_video("tagesschau in 100 Sekunden", video);
+            let played = Player::new(&config).play_video(news::source().video_name, video);
             message = played.err().unwrap_or_default();
             continue;
         }
@@ -149,11 +155,29 @@ fn show_home(mut config: config::Config) -> Result<(), String> {
             message = cloudkey_media::volume::select(output);
             continue;
         }
+        if let Some(code) = id.strip_prefix(home::LANGUAGE) {
+            let saved = config::save(&[("language", vec![code.into()])]);
+            // Without the file the next home screen would be in the old language again.
+            message = match saved.and_then(|()| config::load()) {
+                Ok(new) => {
+                    config = new;
+                    language::choose(config.language);
+                    let name = language::now().name();
+                    say!("Sprache: {name}", "Language: {name}")
+                }
+                Err(error) => error,
+            };
+            continue;
+        }
         if id == home::CHANGED {
             message = match config::load() {
                 Ok(new) => {
                     config = new;
-                    "Die Einstellungen sind übernommen.".into()
+                    tr(
+                        "Die Einstellungen sind übernommen.",
+                        "The settings are in effect.",
+                    )
+                    .into()
                 }
                 Err(error) => error,
             };

@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use crate::language::Language;
+
 #[derive(Debug, Default, PartialEq)]
 pub struct Config {
     /// mpv binary, found automatically if unset.
@@ -20,6 +22,8 @@ pub struct Config {
     pub place: String,
     /// Latitude and longitude for the weather; without them no forecast is loaded.
     pub location: Option<(f64, f64)>,
+    /// Language of all texts, English if unset.
+    pub language: Option<Language>,
 }
 
 pub fn parse(text: &str) -> Result<Config, String> {
@@ -43,6 +47,11 @@ pub fn parse(text: &str) -> Result<Config, String> {
             "playlists" => config.playlists.extend(list(value).map(String::from)),
             "radio_playlists" => config.radio_playlists.extend(list(value).map(String::from)),
             "place" => config.place = value.into(),
+            "language" => {
+                config.language = Some(Language::from_code(value).ok_or(format!(
+                    "line {number}: expected language = de or language = en"
+                ))?)
+            }
             "location" => {
                 config.location = Some(location(value).ok_or(format!(
                     "line {number}: expected location = latitude, longitude"
@@ -160,6 +169,15 @@ mod tests {
         for wrong in ["", "52.52", "95, 13", "NaN, 13", "52.52, x"] {
             assert!(read(wrong).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn reads_the_language() {
+        assert_eq!(parse("").unwrap().language, None);
+        let read = |value: &str| parse(&format!("language = {value}"));
+        assert_eq!(read("en").unwrap().language, Some(Language::English));
+        assert_eq!(read("de").unwrap().language, Some(Language::German));
+        assert!(read("fr").is_err());
     }
 
     #[test]

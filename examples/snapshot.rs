@@ -1,9 +1,10 @@
-//! Saves pictures of the home screen: `cargo run --example snapshot -- DIRECTORY`
+//! Saves pictures of the home screen: `cargo run --example snapshot -- DIRECTORY [de]`
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use cloudkey_media::home::{Home, Now, Panel, State, render};
+use cloudkey_media::language::{self, Language, tr};
 use cloudkey_media::news::Article;
 use cloudkey_media::remote::Learner;
 use cloudkey_media::volume::Output;
@@ -12,6 +13,8 @@ use slint::{ComponentHandle, PhysicalSize, Timer, TimerMode};
 
 fn main() {
     let dir = PathBuf::from(std::env::args().nth(1).expect("directory missing"));
+    let code = std::env::args().nth(2).unwrap_or("en".into());
+    language::choose(Some(Language::from_code(&code).expect("unknown language")));
     let home = Home::new().unwrap();
     home.window().set_size(PhysicalSize::new(1920, 1080));
 
@@ -29,7 +32,7 @@ fn main() {
         state.set_tv(catalog::tv("", &[]));
         let now = Now {
             date: "2026-12-23".into(),
-            day: "Mittwoch, 23. Dezember".into(),
+            day: tr("Mittwoch, 23. Dezember", "Wednesday, 23 December").into(),
             hour,
             minute: 5,
         };
@@ -54,15 +57,26 @@ fn main() {
         };
         let mut state = State { panel, ..state };
         state.news = vec![
-            article("tagesschau in 100 Sekunden", "", Some("https://a.example/")),
             article(
-                "Beispiel: Eine längere Überschrift, die über zwei Zeilen der Meldung geht",
-                "Hier steht der Kurztext einer Meldung. Er ist meist zwei oder drei Sätze lang und \
-                 fasst zusammen, was passiert ist. Mehr liefert die Quelle nicht, deshalb passt alles \
-                 auf eine Seite, ohne dass man blättern muss.",
+                tr("tagesschau in 100 Sekunden", "Example: a short video"),
+                "",
+                Some("https://a.example/"),
+            ),
+            article(
+                tr(
+                    "Beispiel: Eine längere Überschrift, die über zwei Zeilen der Meldung geht",
+                    "Example: a longer headline that takes two lines of the article",
+                ),
+                tr(
+                    "Hier steht der Kurztext einer Meldung. Er ist meist zwei oder drei Sätze lang und \
+                     fasst zusammen, was passiert ist. Mehr liefert die Quelle nicht, deshalb passt \
+                     alles auf eine Seite, ohne dass man blättern muss.",
+                    "This is the summary of an article, usually two or three sentences on what has \
+                     happened. The source has no more than that, so everything fits on one page.",
+                ),
                 None,
             ),
-            article("Zweite Schlagzeile", "", None),
+            article(tr("Zweite Schlagzeile", "Second headline"), "", None),
         ];
         state.move_row(1);
         (state, now)
@@ -70,7 +84,7 @@ fn main() {
     let overview = |card: usize, group: usize, row: usize| {
         let (mut state, now) = scene(card, 16, true);
         for (index, channel) in state.radio.iter_mut().enumerate().skip(9) {
-            channel.group = format!("Rubrik {}", index % 3);
+            channel.group = format!("{} {}", tr("Rubrik", "Group"), index % 3);
         }
         state.panel = Panel::Overview(group, row);
         (state, now)

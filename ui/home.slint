@@ -30,11 +30,6 @@ export struct Colours {
     hill2: color,
 }
 
-struct Tile {
-    title: string,
-    icon: string,
-}
-
 component Hill inherits Path {
     width: 100%;
     height: 100%;
@@ -51,6 +46,10 @@ export component Home inherits Window {
     in property <[Hour]> hours;
     in property <Colours> colours;
     in property <int> card;
+    // Of the cards from left to right.
+    in property <[string]> titles;
+    in property <string> keys-hint;
+    in property <string> overview-hint;
     // Visible rows of the open card; `hint` is shown if there are none.
     in property <[Row]> rows;
     in property <string> hint;
@@ -91,12 +90,12 @@ export component Home inherits Window {
     property <color> dark: #1b2a52;
     property <length> narrow: 243 * u;
     property <length> wide: 660 * u;
-    property <[Tile]> tiles: [
-        { title: "Live-TV", icon: "M13 18 H47 Q53 18 53 24 V44 Q53 50 47 50 H13 Q7 50 7 44 V24 Q7 18 13 18 Z M20 6 L30 18 L40 6" },
-        { title: "YouTube", icon: "M13 11 H47 Q56 11 56 20 V40 Q56 49 47 49 H13 Q4 49 4 40 V20 Q4 11 13 11 Z M25 22 V38 L39 30 Z" },
-        { title: "Radio", icon: "M11 22 H49 Q55 22 55 28 V48 Q55 54 49 54 H11 Q5 54 5 48 V28 Q5 22 11 22 Z M12 38 A8 8 0 1 0 28 38 A8 8 0 1 0 12 38 M36 33 H47 M36 43 H47 M12 22 L44 6" },
-        { title: "Nachrichten", icon: "M11 8 H49 Q54 8 54 13 V47 Q54 52 49 52 H11 Q6 52 6 47 V13 Q6 8 11 8 Z M15 19 H45 M15 30 H28 M15 41 H28 M36 30 H45 V41 H36 Z" },
-        { title: "Wetter", icon: "M20 50 H44 A10 10 0 0 0 44 30 A14 14 0 0 0 18 33 A9 9 0 0 0 20 50 Z M22 3 V7 M4 21 H8 M9 8 L12 11 M35 8 L32 11 M13 24 A9 9 0 0 1 30 18" },
+    property <[string]> icons: [
+        "M13 18 H47 Q53 18 53 24 V44 Q53 50 47 50 H13 Q7 50 7 44 V24 Q7 18 13 18 Z M20 6 L30 18 L40 6",
+        "M13 11 H47 Q56 11 56 20 V40 Q56 49 47 49 H13 Q4 49 4 40 V20 Q4 11 13 11 Z M25 22 V38 L39 30 Z",
+        "M11 22 H49 Q55 22 55 28 V48 Q55 54 49 54 H11 Q5 54 5 48 V28 Q5 22 11 22 Z M12 38 A8 8 0 1 0 28 38 A8 8 0 1 0 12 38 M36 33 H47 M36 43 H47 M12 22 L44 6",
+        "M11 8 H49 Q54 8 54 13 V47 Q54 52 49 52 H11 Q6 52 6 47 V13 Q6 8 11 8 Z M15 19 H45 M15 30 H28 M15 41 H28 M36 30 H45 V41 H36 Z",
+        "M20 50 H44 A10 10 0 0 0 44 30 A14 14 0 0 0 18 33 A9 9 0 0 0 20 50 Z M22 3 V7 M4 21 H8 M9 8 L12 11 M35 8 L32 11 M13 24 A9 9 0 0 1 30 18",
     ];
 
     background: @linear-gradient(180deg, colours.air0 0%, colours.air1 26%, colours.air2 45%, colours.air3 58%, colours.air4 68%);
@@ -210,7 +209,7 @@ export component Home inherits Window {
         }
     }
 
-    for tile[i] in tiles: Rectangle {
+    for icon[i] in icons: Rectangle {
         property <bool> open: i == card;
         x: 96 * u + i * (narrow + 24 * u) + (i > card ? wide - narrow : 0px);
         y: 976 * u - self.height;
@@ -227,7 +226,7 @@ export component Home inherits Window {
             height: 60 * u;
             viewbox-width: 60;
             viewbox-height: 60;
-            commands: tile.icon;
+            commands: icon;
             stroke: light;
             stroke-width: 4 * u;
         }
@@ -235,7 +234,7 @@ export component Home inherits Window {
         Text {
             x: open ? 40 * u : 24 * u;
             y: open ? 28 * u : parent.height - self.height - 26 * u;
-            text: tile.title;
+            text: titles[i];
             font-size: open ? 48 * u : 33 * u;
             font-weight: 600;
             color: open ? dark : light;
@@ -287,7 +286,7 @@ export component Home inherits Window {
     Text {
         x: 96 * u;
         y: 1002 * u;
-        text: message != "" ? message : "Pfeile: auswählen      OK: öffnen";
+        text: message != "" ? message : keys-hint;
         font-size: 27 * u;
         color: message != "" ? #ffd37a : light;
     }
@@ -363,8 +362,7 @@ export component Home inherits Window {
             Text {
                 x: 96 * u;
                 y: 1024 * u - self.height / 2;
-                text: message != "" ? message
-                    : "Links/Rechts: Rubrik    Hoch/Runter: Sender    OK: starten    Zurück: schließen";
+                text: message != "" ? message : overview-hint;
                 font-size: 24 * u;
                 color: message != "" ? #ffd37a : soft;
             }
@@ -375,7 +373,7 @@ export component Home inherits Window {
         background: #070b1fd0;
         Rectangle {
             width: 1040 * u;
-            height: (article-title == "" && panel-rows.length < 5 ? 620 : 680) * u;
+            height: (panel-rows.length > 5 ? 764 : article-title == "" && panel-rows.length < 5 ? 620 : 680) * u;
             border-radius: 28 * u;
             background: light;
             Text {

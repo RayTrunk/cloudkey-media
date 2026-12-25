@@ -1,18 +1,45 @@
-//! Headlines and the short news video of tagesschau.de.
+//! Headlines and the short news video of tagesschau.de, or the headlines of Deutsche Welle in English.
 
 use std::path::Path;
 use std::time::Duration;
 
 use chrono::{DateTime, Local, TimeZone};
 
+use crate::language::tr;
 use crate::{fetch, m3u};
 
-/// Name of the source, shown with every article.
-pub const SOURCE: &str = "tagesschau.de";
+pub struct Source {
+    /// Shown with every article.
+    pub name: &'static str,
+    headlines: &'static str,
+    /// Name of the copy in the cache.
+    file: &'static str,
+    /// Feed with the short news video, empty if there is none.
+    video: &'static str,
+    pub video_name: &'static str,
+}
 
-const HEADLINES: &str = "https://www.tagesschau.de/index~rss2.xml";
-const VIDEO: &str = "https://www.tagesschau.de/multimedia/sendung/\
-    tagesschau_in_100_sekunden/podcast-ts100-video-100~podcast.xml";
+const GERMAN: &Source = &Source {
+    name: "tagesschau.de",
+    headlines: "https://www.tagesschau.de/index~rss2.xml",
+    file: "news.xml",
+    video: "https://www.tagesschau.de/multimedia/sendung/\
+        tagesschau_in_100_sekunden/podcast-ts100-video-100~podcast.xml",
+    video_name: "tagesschau in 100 Sekunden",
+};
+const ENGLISH: &Source = &Source {
+    name: "Deutsche Welle (dw.com)",
+    headlines: "https://rss.dw.com/xml/rss-en-top",
+    file: "news-en.xml",
+    video: "",
+    video_name: "",
+};
+
+/// The source in the current language.
+pub fn source() -> &'static Source {
+    tr(GERMAN, ENGLISH)
+}
+
 pub const MAX_AGE: Duration = Duration::from_secs(10 * 60);
 const MOST: usize = 30;
 
@@ -28,15 +55,19 @@ pub struct Article {
 
 /// The video, if there is one, followed by the headlines.
 pub fn load(directory: &Path) -> Result<Vec<Article>, String> {
+    let source = source();
     let feed = |address, name| {
         let text = fetch::text(address, &directory.join(name), MAX_AGE, |text| {
             text.contains("<item>")
         })?;
         Ok(parse(&text, &Local))
     };
-    let mut articles: Vec<Article> = feed(HEADLINES, "news.xml")?;
+    let mut articles: Vec<Article> = feed(source.headlines, source.file)?;
     articles.truncate(MOST);
-    match feed(VIDEO, "news-video.xml") {
+    if source.video.is_empty() {
+        return Ok(articles);
+    }
+    match feed(source.video, "news-video.xml") {
         Ok(videos) => {
             let video = videos.into_iter().find(|article| article.video.is_some());
             articles.splice(..0, video);

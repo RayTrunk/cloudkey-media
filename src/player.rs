@@ -6,6 +6,7 @@ use std::process::{Child, Command, Stdio};
 use crate::catalog::Channel;
 use crate::config::{self, Config};
 use crate::console;
+use crate::language;
 use crate::m3u::Entry;
 
 /// mpv from the cloudkey-media-arm64 package, built with the hardware decoders of the boxes.
@@ -107,6 +108,7 @@ impl Player {
             .args(self.device_arguments(Kind::Tv))
             .env("CLOUDKEY_CHANNELS", &list)
             .env("CLOUDKEY_CHANNEL", first)
+            .env("CLOUDKEY_LANGUAGE", language::now().code())
             .env("CLOUDKEY_LAST", config::last_tv_file())
             .env("CLOUDKEY_PLAYLIST", dir.join("stream.m3u8"))
             .env("CLOUDKEY_VOLUME", dir.join("volume"))

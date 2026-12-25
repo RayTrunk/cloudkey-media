@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="{{de|en}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>cloudkey-media einrichten</title>
+<title>{{cloudkey-media einrichten|Set up cloudkey-media}}</title>
 <style>
 body { margin: 0; background: linear-gradient(#1b2a52, #41508a 40rem, #41508a); color: #1b2a52; font: 1rem/1.5 "Open Sans", system-ui, sans-serif; }
 main { max-width: 42rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
@@ -25,39 +25,39 @@ button:focus-visible, .file:focus-within, input:focus-visible, textarea:focus-vi
 </head>
 <body>
 <main>
-<h1>cloudkey-media einrichten</h1>
+<h1>{{cloudkey-media einrichten|Set up cloudkey-media}}</h1>
 {{result}}
 <form method="post" action="/{{token}}/save">
 <section>
-<h2>Standort</h2>
-<p>Für das Wetter auf dem Startbildschirm.</p>
-<label for="place">Ort</label>
+<h2>{{Standort|Place}}</h2>
+<p>{{Für das Wetter auf dem Startbildschirm|For the weather on the home screen}}.</p>
+<label for="place">{{Ort|Place}}</label>
 <input type="text" id="place" name="place" value="{{place}}" autocomplete="off">
 <input type="hidden" id="location" name="location" value="{{location}}">
-<button type="button" id="search">Ort suchen</button>
+<button type="button" id="search">{{Ort suchen|Search}}</button>
 <div id="places" role="status"></div>
 </section>
 <section>
-<h2>Fernsehen</h2>
-<label for="tv_lists">Listen</label>
-<p>Eine Adresse je Zeile (M3U). Zum Entfernen die Zeile löschen.</p>
+<h2>{{Fernsehen|TV}}</h2>
+<label for="tv_lists">{{Listen|Lists}}</label>
+<p>{{Eine Adresse je Zeile (M3U). Zum Entfernen die Zeile löschen|One address per line (M3U). Delete a line to remove the list}}.</p>
 <textarea id="tv_lists" name="tv_lists" spellcheck="false">{{tv_lists}}</textarea>
-<label class="file">Datei hinzufügen<input type="file" data-kind="tv" accept=".m3u,.m3u8,.txt"></label>
-<label for="tv_own">Einzelne Sender</label>
-<p>Ein Sender je Zeile: Name = Adresse</p>
-<textarea id="tv_own" name="tv_own" spellcheck="false" placeholder="Mein Sender = https://…/live.m3u8">{{tv_own}}</textarea>
+<label class="file">{{Datei hinzufügen|Add a file}}<input type="file" data-kind="tv" accept=".m3u,.m3u8,.txt"></label>
+<label for="tv_own">{{Einzelne Sender|Single channels}}</label>
+<p>{{Ein Sender je Zeile: Name = Adresse|One channel per line: name = address}}</p>
+<textarea id="tv_own" name="tv_own" spellcheck="false" placeholder="{{Mein Sender|My channel}} = https://…/live.m3u8">{{tv_own}}</textarea>
 </section>
 <section>
 <h2>Radio</h2>
-<label for="radio_lists">Listen</label>
-<p>Eine Adresse je Zeile (M3U). Zum Entfernen die Zeile löschen.</p>
+<label for="radio_lists">{{Listen|Lists}}</label>
+<p>{{Eine Adresse je Zeile (M3U). Zum Entfernen die Zeile löschen|One address per line (M3U). Delete a line to remove the list}}.</p>
 <textarea id="radio_lists" name="radio_lists" spellcheck="false">{{radio_lists}}</textarea>
-<label class="file">Datei hinzufügen<input type="file" data-kind="radio" accept=".m3u,.m3u8,.txt"></label>
-<label for="radio_own">Einzelne Sender</label>
-<p>Ein Sender je Zeile: Name = Adresse</p>
-<textarea id="radio_own" name="radio_own" spellcheck="false" placeholder="Mein Radio = https://…/stream.mp3">{{radio_own}}</textarea>
+<label class="file">{{Datei hinzufügen|Add a file}}<input type="file" data-kind="radio" accept=".m3u,.m3u8,.txt"></label>
+<label for="radio_own">{{Einzelne Sender|Single channels}}</label>
+<p>{{Ein Sender je Zeile: Name = Adresse|One channel per line: name = address}}</p>
+<textarea id="radio_own" name="radio_own" spellcheck="false" placeholder="{{Mein Radio|My radio}} = https://…/stream.mp3">{{radio_own}}</textarea>
 </section>
-<button id="save">Speichern</button>
+<button id="save">{{Speichern|Save}}</button>
 </form>
 </main>
 <script>
@@ -71,12 +71,12 @@ async function search() {
   const box = $('places'), name = $('place').value.trim();
   box.textContent = '';
   if (!name) return;
-  box.textContent = 'Suche …';
+  box.textContent = '{{Suche|Searching}} …';
   try {
-    const query = new URLSearchParams({ name, count: 6, language: 'de', format: 'json' });
+    const query = new URLSearchParams({ name, count: 6, language: '{{de|en}}', format: 'json' });
     const answer = await fetch('https://geocoding-api.open-meteo.com/v1/search?' + query);
     const found = (await answer.json()).results || [];
-    box.textContent = found.length ? '' : 'Kein Ort gefunden.';
+    box.textContent = found.length ? '' : '{{Kein Ort gefunden|No place found}}.';
     for (const place of found) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -84,12 +84,12 @@ async function search() {
       button.onclick = () => {
         $('place').value = $('place').dataset.name = place.name;
         $('location').value = place.latitude + ', ' + place.longitude;
-        box.textContent = 'Ausgewählt: ' + button.textContent + '. Jetzt unten speichern.';
+        box.textContent = '{{Ausgewählt|Selected}}: ' + button.textContent + '. {{Jetzt unten speichern|Now save below}}.';
       };
       box.append(button);
     }
   } catch {
-    box.textContent = 'Die Ortssuche ist gerade nicht erreichbar.';
+    box.textContent = '{{Die Ortssuche ist gerade nicht erreichbar|The search is not available at the moment}}.';
   }
 }
 $('search').onclick = search;
@@ -117,7 +117,7 @@ document.querySelector('form').onsubmit = event => {
     search();
     return;
   }
-  $('save').textContent = 'Wird geprüft …';
+  $('save').textContent = '{{Wird geprüft|Checking}} …';
 };
 </script>
 </body>
