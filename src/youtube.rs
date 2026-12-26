@@ -17,6 +17,7 @@ const ADDRESS: &str = "https://www.youtube.com/tv";
 /// Contains the V4L2 plugins with fixes, see `patches`. With those of Debian the browser now and
 /// then freezes when it stops a video, or does not start one.
 const PLUGINS: &str = "/usr/lib/cloudkey-media/gstreamer-1.0";
+const DEBIAN_PLUGINS: &str = "/usr/lib/aarch64-linux-gnu/gstreamer-1.0";
 /// Keeps the volume keys from the page, see `browser/keys.c`.
 const KEY_FILTER: &str = "/usr/lib/cloudkey-media/browser-keys.so";
 /// Makes the decoder of FFmpeg fast enough for boxes without a hardware decoder, see `browser/decoder.c`.
@@ -59,6 +60,8 @@ pub fn run() -> Result<(), String> {
     let runtime = directory.join("run");
     let failed = |error: io::Error| format!("YouTube: {error}");
     make_private(&runtime).map_err(failed)?;
+    let plugins = directory.join("plugins");
+    link_plugins(&plugins, Path::new(PLUGINS), Path::new(DEBIAN_PLUGINS)).map_err(failed)?;
     // Keeps the user signed in.
     let account = config::home()
         .unwrap_or_default()
@@ -87,7 +90,8 @@ pub fn run() -> Result<(), String> {
         .arg(ADDRESS)
         .env("XDG_RUNTIME_DIR", &runtime)
         .env("GST_PLUGIN_FEATURE_RANK", h264_only())
-        .env("GST_PLUGIN_PATH", PLUGINS)
+        .env_remove("GST_PLUGIN_PATH")
+        .env("GST_PLUGIN_SYSTEM_PATH", &plugins)
         .env("LD_PRELOAD", preload(software))
         .env("GST_DEBUG", "2,v4l2videodec:4")
         .env("GST_DEBUG_NO_COLOR", "1")
@@ -175,9 +179,47 @@ fn make_private(directory: &Path) -> io::Result<()> {
     builder.create(directory)
 }
 
+/// Links all plugins into one directory, those in `own` instead of the ones with the same name in
+/// `debian`. With both directories in GST_PLUGIN_PATH, GStreamer used those of Debian at the first
+/// start after the installation, because it reads new plugins in the background and the last wins.
+fn link_plugins(directory: &Path, own: &Path, debian: &Path) -> io::Result<()> {
+    make_private(directory)?;
+    for source in [own, debian] {
+        for entry in fs::read_dir(source)? {
+            let entry = entry?;
+            let link = directory.join(entry.file_name());
+            if link.symlink_metadata().is_err() {
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(entry.path(), link)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn own_plugins_replace_those_of_debian() {
+        let base = std::env::temp_dir().join(format!("cloudkey-plugins-{}", std::process::id()));
+        let (own, debian, all) = (base.join("own"), base.join("debian"), base.join("all"));
+        for (directory, names) in [(&own, vec!["a.so"]), (&debian, vec!["a.so", "b.so"])] {
+            fs::create_dir_all(directory).unwrap();
+            for name in names {
+                fs::write(directory.join(name), "").unwrap();
+            }
+        }
+        // The second time it exists already.
+        for _ in 0..2 {
+            link_plugins(&all, &own, &debian).unwrap();
+            assert_eq!(fs::read_link(all.join("a.so")).unwrap(), own.join("a.so"));
+            assert_eq!(fs::read_link(all.join("b.so")).unwrap(), debian.join("b.so"));
+        }
+        fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn knows_video_decoders() {
