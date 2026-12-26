@@ -8,6 +8,31 @@ const SMALL: &str = "1280x720";
 /// The home screen is laid out for 1920x1080.
 pub const SMALL_SCALE: &str = "0.6666667";
 
+/// Waits until a TV is switched on, as nothing can be shown before.
+pub fn wait_for_tv() {
+    if no_tv(&outputs()) {
+        eprintln!("cloudkey-media: waiting for the TV");
+        while no_tv(&outputs()) {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+        // It needs a moment until its modes can be read.
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+}
+
+/// States of all outputs, like `connected`.
+fn outputs() -> Vec<String> {
+    let entries = std::fs::read_dir("/sys/class/drm").into_iter().flatten();
+    entries
+        .filter_map(|entry| std::fs::read_to_string(entry.ok()?.path().join("status")).ok())
+        .collect()
+}
+
+/// Only if all outputs are known to be unused. Without outputs there is nothing to wait for.
+fn no_tv(outputs: &[String]) -> bool {
+    !outputs.is_empty() && outputs.iter().all(|state| state.trim() == "disconnected")
+}
+
 /// The mode to use if the usual one is too large for the GPU. The TV then scales the picture.
 pub fn small_mode() -> Option<&'static str> {
     let modes = std::fs::read_dir("/sys/class/drm")
@@ -39,5 +64,14 @@ mod tests {
         assert_eq!(choose("panfrost", modes), None);
         assert_eq!(choose("lima", "1920x1080\n1024x768\n"), None);
         assert_eq!(choose("lima", ""), None);
+    }
+
+    #[test]
+    fn waits_only_if_no_output_has_a_tv() {
+        let states = |all: &[&str]| all.iter().map(|s| format!("{s}\n")).collect::<Vec<_>>();
+        assert!(no_tv(&states(&["disconnected"])));
+        assert!(!no_tv(&states(&["disconnected", "connected"])));
+        assert!(!no_tv(&states(&["unknown"])));
+        assert!(!no_tv(&[]));
     }
 }

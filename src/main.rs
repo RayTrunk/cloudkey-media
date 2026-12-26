@@ -95,6 +95,7 @@ fn show_home(mut config: config::Config) -> Result<(), String> {
     // The card that is open, so that the user returns to it.
     let mut card = 0;
     loop {
+        screen::wait_for_tv();
         let started = Instant::now();
         // Also after a crash while learning, when no key has an effect.
         if let Err(error) = cloudkey_media::remote::apply() {
